@@ -300,7 +300,9 @@ static int watch_write_fault(void *context)
     return (machine->uc_mcontext.gregs[REG_ERR] & 0x12) == 0x02;
 #elif OBOR_WRITE_WATCH_ENABLED && defined(__aarch64__)
     ucontext_t *machine = context;
-    const unsigned char *records = machine->uc_mcontext.__reserved;
+    /* musl declares __reserved as long double[], glibc as unsigned char[] */
+    const unsigned char *records =
+        (const unsigned char *)machine->uc_mcontext.__reserved;
     size_t available = sizeof(machine->uc_mcontext.__reserved);
     /* Linux arm64 UAPI: bounded, 16-byte-aligned context records; ESR_MAGIC
      * contains ESR_EL1. Data abort from EL0 (EC=0x24), WnR=1 means a write.

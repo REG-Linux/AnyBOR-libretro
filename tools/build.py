@@ -842,7 +842,8 @@ def build_glue(target, spec, outdir):
              "-c", SRC / "glue" / (name + ".c"), "-o", obj])
         compat_objs.append(obj)
     compat_flags = []
-    if spec["plat"] == "linux" and not spec.get("android"):
+    # musl has no symbol versions to pin
+    if spec["plat"] == "linux" and not spec.get("android") and not uses_musl(spec):
         compat_o = outdir / "glibc_compat_math.o"
         run([spec["cc"], "-O2", "-fPIC", "-fvisibility=hidden",
              *arch_flags(spec), *native_io_flags(spec),
