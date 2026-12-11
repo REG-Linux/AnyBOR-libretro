@@ -640,6 +640,16 @@ def localize_android_engine(objdir, build, spec):
         [str(kept), str(objdir / ("obor_engine_" + build + ".o"))])
 
 
+def uses_musl(spec):
+    """A GNU/Linux target whose compiler links musl instead of glibc."""
+    if spec["plat"] != "linux" or spec.get("android"):
+        return False
+    if "musl" not in spec:
+        spec["musl"] = "musl" in probe_triplet(
+            shlex.split(spec["cc"]) + ["-dumpmachine"], "target libc")
+    return spec["musl"]
+
+
 def build_engine(target, eng, spec, outdir, check_only=False):
     build = eng["build"]
     tree = SRC / "engines" / build
@@ -655,6 +665,9 @@ def build_engine(target, eng, spec, outdir, check_only=False):
     engine_flags = shlex.join([*native_io_flags(spec), *(system["cflags"] if system else []),
                                *external_flag_args("CFLAGS",spec,isolated=True),
                                *external_flag_args("CPPFLAGS",spec,isolated=True), "-fno-stack-protector"])
+    if uses_musl(spec):
+        # musl lacks mallinfo(), which several engines' diagnostics call
+        engine_flags += " -include " + shlex.quote(str(SRC / "port/libretro/anybor_musl_compat.h"))
     if uses_macho(spec):
         # Darwin has no fixed image address: dyld slides and rebases every
         # loaded image, so save states take the rebasing path instead of the
