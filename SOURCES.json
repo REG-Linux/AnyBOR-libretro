@@ -3030,7 +3030,7 @@
     "src/glue/assets/README.md": "508b1b12cd6557e4a20fdac3611ba97e42b225cc12752caa6c2b2f5b0aaa69ea",
     "src/glue/exports.macho": "97150280ad24c4636b55e7fa760bbb3060bd9b200716547c5b939899751fde31",
     "src/glue/exports.map": "6313cbda366a9d3f60c42ace4a660baf39b6037f40a92bf486741a424c754c50",
-    "src/glue/libretro.cpp": "82fbffa5eeff8182a0e3b9761bae05f11708f3e00ec2f225b6524e9ad6549d87",
+    "src/glue/libretro.cpp": "504881dec016af5053a55d9ef959c96e65eb8b60644dc1cfb6f5ceeb06f5e71e",
     "src/pin.json": "f8fa96c10b344bbad229838022a33439709950b09ba81107fb09e81b17304321",
     "src/port/libretro/anybor_abi.h": "8dbd1f0eb052ef2c55240c81974e4ecbddecf433a705c27bcd5484155b825344",
     "src/port/libretro/anybor_adpcm.c": "40eed9f1f6f51f7b3a8d06083b7033945c014d763b896e6319e5e637b475ccc6",

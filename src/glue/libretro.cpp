@@ -653,6 +653,37 @@ static int pick_anchor(int build)
 
 #include "anybor_profile_triage.h"
 
+/* REG-Linux: the standalone OpenBOR launcher read the build from a
+ * bracket in the file name ("Game [6391].pak", "Game [OpenBOR 7533].pak").
+ * Without a Build tag, the first standalone 4-digit number from 3000 inside
+ * a [...] pair is read as "Build NNNN" by every filename rule below. The
+ * real path still serves content. */
+static const char *filename_tag_path(const char *path, char *out, size_t size)
+{
+    const char *base = strrchr(path, PATH_SEP);
+    base = base ? base + 1 : path;
+    for (const char *p = base; *p; ++p)
+        if ((p == base || (!isalnum((unsigned char)p[-1]) && p[-1] != '_')) &&
+            !strncasecmp(p, "build ", 6)) return path;
+    for (const char *open = strchr(base, '['); open; open = strchr(open + 1, '[')) {
+        const char *close = strchr(open + 1, ']');
+        if (!close) break;
+        for (const char *q = open + 1; q + 4 <= close; ++q) {
+            if (!isdigit((unsigned char)q[0]) || !isdigit((unsigned char)q[1]) ||
+                !isdigit((unsigned char)q[2]) || !isdigit((unsigned char)q[3]) ||
+                (q > open + 1 && isdigit((unsigned char)q[-1])) ||
+                (q + 4 < close && isdigit((unsigned char)q[4]))) continue;
+            int build = atoi(q);
+            if (build < 3000) continue;
+            if (snprintf(out, size, "%s Build %d", path, build) >= (int)size) return path;
+            log_cb(RETRO_LOG_INFO, "[OpenBOR] filename bracket tag [%.*s] read as Build %d\n",
+                   (int)(close - open - 1), open + 1, build);
+            return out;
+        }
+    }
+    return path;
+}
+
 /* ------------------------------------------------------- core options --- */
 
 struct engine_option_group {
@@ -2802,21 +2833,23 @@ static void decide_engine(void)
             log_cb(RETRO_LOG_INFO, "[OpenBOR] engine executable identification incomplete within scan limits; using existing detection.\n");
         }
     }
+    char tag_buffer[sizeof(g_pak_path) + 16];
+    const char *tag_path = filename_tag_path(g_pak_path, tag_buffer, sizeof(tag_buffer));
     int filename_profile = 0;
-    int filename_build = build_from_filename(g_pak_path, &filename_profile);
+    int filename_build = build_from_filename(tag_path, &filename_profile);
     if (!build) {
-        explicit_profile = profile_variant_from_filename(g_pak_path);
+        explicit_profile = profile_variant_from_filename(tag_path);
         if (explicit_profile) {
             build = explicit_profile->build;
             how = "filename variant tag";
         }
     }
     filename_build_interval interval;
-    bool has_interval = build_interval_from_filename(g_pak_path, &interval);
+    bool has_interval = build_interval_from_filename(tag_path, &interval);
     char interval_text[28] = "";
     if (has_interval) format_build_interval(&interval, interval_text, sizeof(interval_text));
     filename_build_interval triage_interval;
-    bool has_triage_interval = filename_triage_bounds(g_pak_path, &triage_interval);
+    bool has_triage_interval = filename_triage_bounds(tag_path, &triage_interval);
     int triage_profile = 0;
     int legacy_build = 0;
     bool legacy_probed = false;
@@ -2857,7 +2890,7 @@ static void decide_engine(void)
         how = "filename interval";
     }
     if (!build && !g_raw && !has_interval && !has_triage_interval &&
-        filename_missing_exact_profile(g_pak_path, filename_build)) {
+        filename_missing_exact_profile(tag_path, filename_build)) {
         g_content_triage = true;
         build_from_content(g_pak_path);
         legacy_build = obor_legacy_api_build(g_pak_path);
