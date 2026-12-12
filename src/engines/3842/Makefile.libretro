@@ -186,6 +186,12 @@ FILE_WRAPS += --wrap=fopen64 --wrap=read --wrap=fread
 FILE_WRAPS += --wrap=__stat_time64
 endif
 
+# OBOR_FRAME_TIMING=1 draw timing (port anybor_frame_timing.c)
+ifeq ($(PLATFORM),linux)
+DRAW_WRAPS = --wrap=putsprite --wrap=putscreen --wrap=spriteq_draw
+CFLAGS += -DOBOR_DRAW_TIMING=1
+endif
+
 # NOTE (windows): mingw emits a COMDAT .rdata$.refptr.<sym> indirection
 # slot per extern-data reference. Six partials carry slots with the SAME
 # section names pointing at their OWN localized symbols; the final link
@@ -212,7 +218,7 @@ ifeq ($(PLATFORM),darwin)
 	    --abi $(OBJDIR)/keep.txt --manifest $(OBJDIR)/macho-$(BUILD_NUM).json
 else
 	$(LDR) -r -d --wrap=malloc --wrap=calloc --wrap=realloc \
-	    --wrap=free --wrap=strdup $(FILE_WRAPS) -o $(OBJDIR)/whole.o $(OBJS) $(DEP_ARCH)
+	    --wrap=free --wrap=strdup $(FILE_WRAPS) $(DRAW_WRAPS) -o $(OBJDIR)/whole.o $(OBJS) $(DEP_ARCH)
 	$(OBJCOPY) --keep-global-symbols=$(OBJDIR)/keep.txt $(OBJDIR)/whole.o \
 	    $(OBJDIR)/kept.o
 	$(OBJCOPY) --remove-section=.drectve \

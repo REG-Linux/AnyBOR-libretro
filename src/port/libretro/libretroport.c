@@ -35,6 +35,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include "anybor_file_io.h"
+#include "anybor_frame_timing.h"
 #ifndef _WIN32
 #include <signal.h>
 #endif
@@ -404,7 +405,9 @@ void obor_yield_frame(void)
     us_since_yield = 0;
     polls_since_yield = 0;
     obor_content_draw_suspend();
+    obor_ft_yield_out();
     co_switch(co_frontend);
+    obor_ft_yield_in();
     obor_content_draw_resume();
 }
 

@@ -16,6 +16,7 @@
 #include "vga.h"
 #include "screen.h"
 #include "anybor_resources.h"
+#include "anybor_frame_timing.h"
 #include <stddef.h>
 
 #include <stdlib.h>
@@ -172,8 +173,10 @@ void obor_video_prepare_state(void)
 
 int video_copy_screen(s_screen *src)
 {
+    uint64_t timing = obor_ft_begin();
     if (!convert_screen(src))
         return 0;
+    obor_ft_convert(timing, src->width, src->height, src->pixelformat);
     obor_port_submit_frame(fb, fb_w, fb_h, fb_w);
     obor_yield_frame();
     return 1;
@@ -244,8 +247,10 @@ int video_prepare_yuv_frame(yuv_frame *src)
 int video_display_yuv_frame(void)
 {
     if (yuv_rgb) {
+        uint64_t timing = obor_ft_begin();
         if (!convert_screen(yuv_rgb))
             return 0;
+        obor_ft_convert(timing, yuv_rgb->width, yuv_rgb->height, yuv_rgb->pixelformat);
         obor_port_submit_frame(fb, fb_w, fb_h, fb_w);
         obor_yield_frame();
     }
