@@ -167,6 +167,57 @@ The platform implementation is shared under
 with frontend video, audio, controls and timing; its files are catalogued below.
 Generated version headers preserve upstream version identities; frontend labels follow their published revision names. Each source tree uses the common build overlay.
 
+The screenshot key is delivered to the engine and scripts read it. The
+Screenshot Key Saves Images option (Off by default) decides whether pressing it
+saves an image; Off makes the engine's screenshot function write nothing.
+
+The video options menu shows Back on the line where the desktop original of each profile draws it, after Brightness, Gamma and Window Offset in their own lines. Selecting it returns to the options menu. The desktop rows that have no effect in a core are not drawn and the selector skips them.
+
+The System Type option is read when content loads. Default (Game Console)
+leaves every engine path unchanged. Arcade Machine replaces the title's PRESS
+START text with INSERT COIN while there are no credits and, with credits,
+draws PRESS START one menu line above that row and the credit count one line
+below it, admits Start only with a credit, sends Start
+to the engine's New Game path (the mode menu, or the chosen mode) and back to
+the title, and keeps the inserted credits in the engine's shared credits pool,
+or per player when the game keeps credits separate, in place of the per-mode
+credits value. Each coin adds the credits its Coins Per Credit price buys, and
+coins towards a credit that costs more than one coin are counted per pool.
+During play the status text of a player slot without a credit shows the
+insert text in place of GAME OVER, on an arcade machine and with Allow
+Inserting Coins On. Coin Slots Shared or Individual sets the engine's
+`noshare` when the arcade machine powers on. While coins are accepted and every
+player is out, a coin restores the countdown the engine set and a button
+press skips the rest of its current unit. A later selection within the same game charges only players who
+join there. The engine's pause trigger in its frame update does not open the
+pause menu; Start stays available to joining players, continue prompts and
+game scripts. After reading levels.txt each engine hands the mode names to
+the core, which declares one option value per mode.
+
+The coin button is a core action read inside each engine's own frame update.
+The Allow Inserting Coins option (Off by default) lets each coin add one credit
+to the shared pool, or to the pressing player's credits when the game keeps
+them separate, while a level is played, and keeps the continue countdown at its
+full ten seconds when no credits are left. Off leaves both unchanged.
+
+The DIP Switches options are read when content loads. Lives and Credits replace the
+per-mode values the engine reads when a game starts, which the join paths also
+use; Infinite and the Health and Energy options set the engine's own cheat
+state each frame and clear that cheat's menu entry, so the game's cheat menu
+lists only the cheats the options leave alone. Infinite Credits chosen with
+the Credits option makes the player slots and the continue prompt draw Free Play
+in place of the credits text, and Infinite Lives chosen with the Lives option
+keeps every joined player at 9 lives and draws 9; the game's own cheat keeps
+the original display. Unlock All Secrets makes the
+engine's completion counter read as many completions without storing it, which
+unlocks locked modes, secret characters and unlockable backgrounds.
+
+Every engine's log writer also hands the engine log text to the core's bounded
+in-memory buffer, which the load-failure message and Forward Game Log read. The
+File Logging option (On by default) decides whether the engine writes
+`OpenBorLog.txt` and `ScriptLog.txt`; Off makes both writers return before
+opening a file.
+
 The controller vibration option governs engine haptic events. The controller binding menus share that setting through the core option. The video adapter applies the original OpenGL colour curve to supported true-colour frames. Indexed palettes retain their engine correction. On Windows, content and save paths use the Unicode filesystem APIs.
 
 ## Music buffer safety
@@ -377,6 +428,14 @@ largest table for every loaded model.
 Model changes check the destination table before retaining an existing
 animation. Each profile preserves its reset, synchronization and timing
 behavior within that allocated capacity.
+A model's table is shared by every entity that copies the model and by models
+that inherit it through `subclass`. Growing it allocates a new table, copies the
+existing entries, repoints every cached model and entity that holds the old
+table, including its capacity, and only then releases the old table. Entities
+therefore never read a released table, and each holder sees the same entries
+the shared table of the original build would hold. The repointing of entities
+was contributed by zanac in
+[pull request 18](https://github.com/retrodiv/AnyBOR-libretro/pull/18).
 
 ## Playable model validation
 
@@ -545,19 +604,37 @@ path.
 
 ## Four player controls
 
-Profiles other than 8020-dev, 8023-dev, 8025-dev and 8028-dev receive four independent RetroPads
-through the shared port. The upstream 7533 engine leaves players 2-4 without default bindings; the
-port initializes those rows and repairs wholly empty older profiles. The
-8023-ncc-dev controller branch uses four independent RetroPad devices and persists
-per-device button mappings in `.controls` files. Its in-game control menu can
+Every profile gives each RetroPad its own default bindings for its own port. The
+upstream 7533 and master engines leave players 2-4 without default bindings; the
+port initializes those rows. Saved settings keep each player's key row as
+stored, including a row with no binding, as the original engines do. The
+8023-ncc-dev controller branch uses four
+independent RetroPad devices and persists per-device button mappings in
+`.controls` files. Its in-game control menu can
 reassign devices and buttons. The frontend can remap each RetroPad as usual.
 The 8020-dev, 8023-dev, 8025-dev and 8028-dev profiles keep the per-player binding editor,
-settings record and gamepad toggle of upstream master: the first RetroPad plays
-by default and the other ports follow the toggle. See [`openbor.c`](src/engines/8028/openbor.c).
+settings record and gamepad toggle of upstream master. The ports after the first
+play while the gamepad toggle is on. See [`openbor.c`](src/engines/8028/openbor.c).
+The default bindings of players 2-4 in these profiles were contributed by zanac in
+[pull request 17](https://github.com/retrodiv/AnyBOR-libretro/pull/17).
+
+The engine's key setup menu binds a RetroPad button to a player's key row. Its
+key scan reads the pad state of the engine's last input update, the same press
+the menu sees, as the original port read both from one event poll. The frontend
+refreshes the pads before the engine resumes from its frame yield, which comes
+after that update in the menu loop; the engine's own guard then clears that
+press, so it does not also act on the menu, and escape while a row waits
+cancels only that row. See `scan_virtual_key` in
+[`control.c`](src/port/libretro/control.c).
 
 The multiplayer regression uses four independent frontend input timelines
 and an original diagnostic game that reports each player's held, newly pressed
 and released keys. It checks the game-visible inputs, not just frontend polling.
+The key setup regression drives the title, Options, Control Options and key
+setup menus of every physical engine. It opens each row with a held button,
+which must not be bound to it, cancels a waiting row with escape,
+binds a button to two rows, saves with OK and reads the bound buttons through
+scripts after a new boot; the per-device menus are controls.
 
 ## Packfile state and resource lifecycle
 
@@ -768,6 +845,9 @@ Model defense and offense accept the attack labels and group selectors
 defined by the selected profile.
 Renamed controls in 5134 and 6119 retain up to 16 characters in the
 control menu.
+Opening a key row of the control menu discards the pending key in every
+profile, as the desktop builds did, so the button that opened the row is
+not bound to it.
 Boss completion in 5134 and 6119 follows the original zero-count
 condition and victory-pose policy.
 Scripted boss spawns update the original profile counters, and clearing enemies after a boss defeat reports the original attack type.
@@ -877,7 +957,7 @@ v3.0 4905, v3.0 5134, v3.0 6119, v3.0 6175, v3.0 6196, v3.0 6203, v3.0 6212, v3.
 | Memory snapshots and rewind | Allocate engine state and coroutine stack in a fixed-address arena; preserve writable module data, repair process resources, and retain historical input when the frontend explicitly reports rewind. Ordinary state loads sample live input on the first forward frame, including frontends without throttle reporting. [`anybor_alloc.c`](src/port/libretro/anybor_alloc.c), [`anybor_state.c`](src/port/libretro/anybor_state.c), `glue_save` / `glue_load` in [`libretro.cpp`](src/glue/libretro.cpp). |
 | Snapshot size and reset correctness | Exclude inactive engines' BSS using linker boundaries; permit growth only when the frontend supports variable serialization sizes, otherwise keep the advertised size fixed until unload; clear unused transport bytes; restore the pristine writable module image for a new engine boot. [`state_layout.py`](tools/state_layout.py), [`anybor_state_padding.h`](src/glue/anybor_state_padding.h), `pristine_restore` / `retro_reset` in [`libretro.cpp`](src/glue/libretro.cpp). |
 | Mach-O targets | Apple's linker performs the relocatable engine link (`ld -r`); the common-definition switch is probed by linking a trivial object and only passed when the toolchain accepts it, since the linker in Xcode 15 and later defines commons itself. [`macho_rewrite.py`](tools/macho_rewrite.py) then localizes each engine's symbols, applies the ABI build suffix, gives any tentative definition the linker left unresolved storage in the engine's region, and merges its zero-initialized statics into one `__obss<build>` section whose boundaries the engine region table uses; references that address the moved section by ordinal are repointed at the region and refused when their form cannot be followed safely. Allocation and `fopen` interposers in the port layer replace `--wrap`, dyld supplies segment and image ranges through [`anybor_macho.h`](src/port/libretro/anybor_macho.h), and the exported entry points come from [`exports.macho`](src/glue/exports.macho). [`macho_inspect.py`](tools/macho_inspect.py) reads the same fields back for build receipts and checks. |
-| PAK, unpacked content and ZIP loading | Accept a PAK, `data/models.txt`, one game in a ZIP, or a PAK or ZIP selected by an external `.anybor` descriptor. Internal ZIP descriptors select a PAK. External INI ZIP rules precede PAK rules, then external and internal descriptor engine settings, below manual options. Validate archive paths and limits before extraction and key the extraction cache by standard imohash. [`anybor_zip.h`](src/glue/anybor_zip.h), [`anybor_zip_path.h`](src/glue/anybor_zip_path.h), [`anybor_imohash.h`](src/glue/anybor_imohash.h). |
+| PAK, unpacked content and ZIP loading | Accept a PAK, `data/models.txt`, one game in a ZIP, or a PAK or ZIP selected by an external `.anybor` descriptor. Internal ZIP descriptors select a PAK. External INI ZIP rules precede PAK rules, then external and internal descriptor engine settings, below manual options. The Content Override Directives option, when Off, ignores those rules and the descriptors' engine, presentation, controls and labels while payload selection and input preparation continue. Validate archive paths and limits before extraction and key the extraction cache by standard imohash. [`anybor_zip.h`](src/glue/anybor_zip.h), [`anybor_zip_path.h`](src/glue/anybor_zip_path.h), [`anybor_imohash.h`](src/glue/anybor_imohash.h). |
 | Frontend save directories | Place per-engine saves/settings under the frontend directory's `AnyBOR/<game>/<build>/`, create missing parents, and use `AnyBOR-cache/zipcache/` for extraction. This isolates incompatible settings layouts. `retro_load_game` / `mkdir_p` in [`libretro.cpp`](src/glue/libretro.cpp), `obor_boot` in [`libretroport.c`](src/port/libretro/libretroport.c). |
 | Threading and host portability | Supply pthread/Windows workers and synchronization, publish workers before execution so snapshots cannot race startup, preserve Windows coroutine stack bounds, isolate MinGW reference sections, and generate ELF/PE BSS layouts. [`threads.c`](src/port/libretro/threads.c), [`libretroport.c`](src/port/libretro/libretroport.c), [`tools/build.py`](tools/build.py), [`glibc_compat_math.c`](src/compat/glibc_compat_math.c). GNU/Linux targets support an optional glibc requirement ceiling. Input descriptors, content-derived labels and routine notifications are enabled on all targets. |
 | Diagnostics and frontend interfaces | Expose core options, engine-selection notifications, input descriptors and memory maps; provide optional game-log forwarding and crash/frame/rewind diagnostics. [`libretro.cpp`](src/glue/libretro.cpp), [`anybor_debug.h`](src/glue/anybor_debug.h); [diagnostic controls](docs/DEBUGGING.md), [API contract](docs/LIBRETRO.md). |

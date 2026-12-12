@@ -485,7 +485,6 @@ Official automatic profiles cover declared revisions through 4213. Source commit
 | 4134 | Positive playback frequencies are unrestricted by the earlier three-rate whitelist. |
 | 4137 | The scene `video` command uses the native WebM decoder. Earlier profiles ignore that scene command. |
 | 4141 | Sound-menu completion clears its own active flag; configuration-menu completion retains its native flag behavior. |
-| 4146 | Controller assignment consumes the pending key through the platform input adapter. |
 
 The six-integer hitbox layout retains the native field order, frame conversion,
 storage and collision results. Temporary parser expressions, resolved import
@@ -972,7 +971,9 @@ The v4.0 8020-dev, v4.0 8023-dev, v4.0 8025-dev and v4.0 8028-dev profiles use t
 master controls. Their 25 original player selectors follow the 8020 numbering.
 The input editor stores each player's assignments in the main settings record
 and applies them at startup. The primary RetroPad supplies the original
-keyboard actions. Other ports use the original gamepad toggle. The profiles
+keyboard actions. The other ports have their own default bindings and follow
+the original gamepad toggle. Saved settings keep each player's key row as
+stored, including a row with no binding. The profiles
 also preserve the original startup order, video menu positions and victory
 animation selection.
 

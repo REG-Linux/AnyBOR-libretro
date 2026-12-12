@@ -58,6 +58,7 @@ static bool g_arena_owned;
 #include "anybor_capture_cadence.h"
 #include "anybor_debug.h"
 #include "anybor_padmap.h"
+#include "anybor_game_log.h"
 
 #if defined(_WIN32)
 #define PATH_SEP '\\'
@@ -786,12 +787,159 @@ static int crt_canvas_extent(const char *key, const char *const (&values)[N], in
     return fallback;
 }
 
+/* DIP Switches System Type. "Default" (labelled "Default (Game Console)") = 0,
+ * the game as its engine build runs it. "Arcade Machine" = -1, the arcade
+ * machine with the game's set menu. "Arcade Machine N" = N, the arcade machine
+ * started in the N-th set of levels.txt; these values are declared once the
+ * engine has read the game's sets, with the set names as labels. The legacy
+ * variable list has no labels and shows "Arcade Machine N: <set name>", which
+ * selects the same set. An unknown value selects the arcade machine with the
+ * set menu; the engine also uses the menu for a set the game does not have. */
+#define OBOR_SYSTEM_TYPE_SETS (RETRO_NUM_CORE_OPTION_VALUES_MAX - 3)
+#define OBOR_SYSTEM_TYPE_NAME 96
+#define OBOR_SYSTEM_TYPE_LEGACY "System Type; Default (Game Console)|Arcade Machine"
+static int system_type_option(void)
+{
+    const char *value = option_value("anybor_system_type");
+    if (!value[0] || !strcmp(value, "Default") || !strcmp(value, "Default (Game Console)")) return 0;
+    static const char kPrefix[] = "Arcade Machine ";
+    if (strncmp(value, kPrefix, sizeof(kPrefix) - 1)) return -1;
+    const char *digits = value + sizeof(kPrefix) - 1;
+    int set = 0;
+    for (; *digits >= '0' && *digits <= '9' && set <= OBOR_SYSTEM_TYPE_SETS; ++digits)
+        set = set * 10 + (*digits - '0');
+    bool ended = !*digits || *digits == ':';
+    return ended && digits != value + sizeof(kPrefix) - 1 && set >= 1 && set <= OBOR_SYSTEM_TYPE_SETS ? set : -1;
+}
+
+/* The engine reports its sets from inside a frame; the names are copied there
+ * and the options are declared again from retro_run. */
+static char g_set_names[OBOR_SYSTEM_TYPE_SETS][OBOR_SYSTEM_TYPE_NAME];
+static unsigned g_set_count;
+static bool g_sets_pending;
+static char g_set_values[OBOR_SYSTEM_TYPE_SETS][32];
+static char g_set_labels[OBOR_SYSTEM_TYPE_SETS][OBOR_SYSTEM_TYPE_NAME + 24];
+static char g_published_sets[OBOR_SYSTEM_TYPE_SETS][OBOR_SYSTEM_TYPE_NAME];
+static unsigned g_published_set_count;
+static char g_system_type_legacy[sizeof(OBOR_SYSTEM_TYPE_LEGACY) +
+                                 OBOR_SYSTEM_TYPE_SETS * (OBOR_SYSTEM_TYPE_NAME + 24)];
+static struct retro_core_option_v2_definition *g_system_type_definition;
+static const struct retro_core_options_v2 *g_options_v2;
+static const struct retro_variable *g_legacy_variables;
+/* The callback that answered GET_CORE_OPTIONS_VERSION for the declaration in force. */
+static retro_environment_t g_options_env;
+static int g_dip_options_visible = -1;
+
+static void engine_sets_loaded(uint32_t count, const char *const *names)
+{
+    if (count > OBOR_SYSTEM_TYPE_SETS) count = OBOR_SYSTEM_TYPE_SETS;
+    for (uint32_t i = 0; i < count; ++i) {
+        const char *name = names && names[i] ? names[i] : "";
+        size_t length = strnlen(name, OBOR_SYSTEM_TYPE_NAME - 1);
+        memcpy(g_set_names[i], name, length);
+        g_set_names[i][length] = '\0';
+        /* A value list cannot hold separators or control bytes. */
+        for (size_t c = 0; c < length; ++c)
+            if (g_set_names[i][c] == '|' || (unsigned char)g_set_names[i][c] < 0x20) g_set_names[i][c] = ' ';
+    }
+    g_set_count = count;
+    g_sets_pending = true;
+}
+
+/* Fill the System Type values: Default and Arcade Machine, then one value per set. */
+static void system_type_values(unsigned count)
+{
+    snprintf(g_system_type_legacy, sizeof(g_system_type_legacy), "%s", OBOR_SYSTEM_TYPE_LEGACY);
+    size_t used = strlen(g_system_type_legacy);
+    for (unsigned i = 0; i < count; ++i) {
+        snprintf(g_set_values[i], sizeof(g_set_values[i]), "Arcade Machine %u", i + 1);
+        if (g_published_sets[i][0])
+            snprintf(g_set_labels[i], sizeof(g_set_labels[i]), "Arcade Machine: %.*s",
+                     OBOR_SYSTEM_TYPE_NAME - 1, g_published_sets[i]);
+        else
+            snprintf(g_set_labels[i], sizeof(g_set_labels[i]), "%.*s", (int)sizeof(g_set_values[i]) - 1, g_set_values[i]);
+        int added = g_published_sets[i][0] ?
+            snprintf(g_system_type_legacy + used, sizeof(g_system_type_legacy) - used, "|%s: %.*s",
+                     g_set_values[i], OBOR_SYSTEM_TYPE_NAME - 1, g_published_sets[i]) :
+            snprintf(g_system_type_legacy + used, sizeof(g_system_type_legacy) - used, "|%s", g_set_values[i]);
+        if (added > 0 && (size_t)added < sizeof(g_system_type_legacy) - used) used += (size_t)added;
+    }
+    if (!g_system_type_definition) return;
+    auto *values = g_system_type_definition->values;
+    values[0] = { "Default", "Default (Game Console)" };
+    values[1] = { "Arcade Machine", NULL };
+    for (unsigned i = 0; i < count; ++i) values[2 + i] = { g_set_values[i], g_set_labels[i] };
+    values[2 + count] = { NULL, NULL };
+}
+
+static bool update_option_visibility(void);
+
+/* Declare the options again with the game's sets. The frontend replaces its
+ * copy, so every display hint is sent again. */
+static void publish_system_type_sets(void)
+{
+    if (!g_sets_pending) return;
+    g_sets_pending = false;
+    if (g_set_count == g_published_set_count &&
+        !memcmp(g_set_names, g_published_sets, sizeof(g_set_names[0]) * g_set_count))
+        return;
+    memcpy(g_published_sets, g_set_names, sizeof(g_set_names[0]) * g_set_count);
+    g_published_set_count = g_set_count;
+    system_type_values(g_published_set_count);
+    if (!env_cb) return;
+    if (g_options_v2) env_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, (void *)g_options_v2);
+    else if (g_legacy_variables) env_cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)g_legacy_variables);
+    else return;
+    g_engine_options_visible = -1;
+    g_crt_options_visible = -1;
+    g_dip_options_visible = -1;
+    update_option_visibility();
+}
+
+/* Amount choices: "Game-Defined" = 0, "Infinite" = -1, "1".."9" = the digit. The
+ * Credits entry is labelled "Infinite (Free Play)" in the v1 list; both
+ * spellings select Infinite. */
+static int opt_cheat_amount(const char *key)
+{
+    const char *value = option_value(key);
+    if (!strcmp(value, "Infinite") || !strcmp(value, "Infinite (Free Play)")) return -1;
+    return value[0] >= '1' && value[0] <= '9' && !value[1] ? value[0] - '0' : 0;
+}
+
+/* Coins Per Credit: "1/4" = -4 and "1/2" = -2 (credits per coin), "0" (labelled
+ * "0 (Free Play)" in the v1 list) = 0, free play, and "1".."9" = coins per
+ * credit. Anything else is 1. */
+static int coins_per_credit_option(void)
+{
+    const char *value = option_value("anybor_coins_per_credit");
+    if (!strcmp(value, "1/4")) return -4;
+    if (!strcmp(value, "1/2")) return -2;
+    if (!strcmp(value, "0") || !strcmp(value, "0 (Free Play)")) return 0;
+    return value[0] >= '1' && value[0] <= '9' && !value[1] ? value[0] - '0' : 1;
+}
+
+/* Coin Slots: "Game-Defined" = 0 (the game's noshare), "Shared" = 1, "Individual"
+ * = 2. Anything else is Game-Defined. */
+static int coin_slots_option(void)
+{
+    const char *value = option_value("anybor_coin_slots");
+    if (!strcmp(value, "Shared")) return 1;
+    return !strcmp(value, "Individual") ? 2 : 0;
+}
+
 static bool opt_is_on(const char *key, bool defval)
 {
     struct retro_variable var = { key, NULL };
     if (env_cb && env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
         return strcmp(var.value, "On") == 0;
     return defval;
+}
+
+/* Engine selection, controls and labels read the option when content loads or
+ * restarts; presentation directives follow the live option. */
+static void sample_content_override_directives(void)
+{
+    g_content_override_directives = opt_is_on("anybor_content_overrides", true);
 }
 
 static bool update_option_visibility(void)
@@ -810,6 +958,25 @@ static bool update_option_visibility(void)
             changed = changed || accepted;
         }
         if (delivered) g_crt_options_visible = (int)visible;
+    }
+    /* The arcade machine treats Unlock All Secrets and Allow Inserting Coins as
+     * On and ignores Credits; their stored values stay and reappear with Default
+     * (Game Console). Coins Per Credit and Coin Slots exist only in the arcade
+     * machine. */
+    visible = system_type_option() == 0;
+    if (g_dip_options_visible != (int)visible) {
+        bool delivered = true;
+        const char *const keys[] = { "anybor_unlock_all_secrets", "anybor_allow_inserting_coins", "anybor_credits",
+                                     "anybor_coins_per_credit", "anybor_coin_slots" };
+        for (const char *key : keys) {
+            bool arcade = !strcmp(key, "anybor_coins_per_credit") || !strcmp(key, "anybor_coin_slots");
+            bool shown = arcade ? !visible : visible;
+            struct retro_core_option_display display = { key, shown };
+            bool accepted = env_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &display);
+            delivered = accepted && delivered;
+            changed = changed || accepted;
+        }
+        if (delivered) g_dip_options_visible = (int)visible;
     }
     return changed;
 }
@@ -930,52 +1097,37 @@ static void memmap_maybe_send(void)
     g_map_sent = used;
 }
 
-/* game log tail: mirror OpenBorLog.txt into the frontend log */
-static FILE *g_glog_fp;
-static char g_glog_path[2048];
+/* Game log: the engine's OpenBorLog text arrives through the boot
+ * descriptor's log_write callback into a bounded in-memory buffer (heap, so
+ * bulk restores of the module's statics never touch it). Forward Game Log
+ * mirrors it into the frontend log; the load-failure reason is read from it.
+ * Both work whether or not the engine writes its log files. */
+static obor_game_log *g_game_log;
+static obor_game_log_reader g_glog_reader;
+
+static void game_log_sink(const char *text, uint32_t length)
+{
+    obor_game_log_append(g_game_log, text, length);
+}
+
+static void gamelog_emit(const char *line, void *)
+{
+    log_cb(RETRO_LOG_INFO, "[game] %s\n", line);
+}
 
 static void gamelog_frame(void)
 {
-    if (!g_gamelog_on || !g_save_dir[0])
+    if (!g_gamelog_on || !g_game_log)
         return;
-    if (!g_glog_fp) {
-        snprintf(g_glog_path, sizeof(g_glog_path),
-                 "%s/%s/Logs/OpenBorLog.txt", g_game_dir, g_logical_engine);
-        g_glog_fp = obor_fopen(g_glog_path, "rb");
-        if (!g_glog_fp)
-            return;
-    }
-    char line[512];
-    int guard = 20; /* chunks per frame cap, including long lines */
-    long pos = ftell(g_glog_fp);
-    while (guard-- > 0 && fgets(line, sizeof(line), g_glog_fp)) {
-        size_t n = strlen(line);
-        if (n && n < sizeof(line) - 1 && line[n - 1] != '\n') {
-            /* partial line still being written — rewind and retry later */
-            fseek(g_glog_fp, pos, SEEK_SET);
-            break;
-        }
-        /* A full buffer without a newline is a bounded chunk of a long
-         * line, not an unfinished write. Consume it so subsequent records
-         * cannot be permanently hidden behind a long content path. */
-        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r'))
-            line[--n] = '\0';
-        if (n)
-            log_cb(RETRO_LOG_INFO, "[game] %s\n", line);
-        pos = ftell(g_glog_fp);
-    }
-    clearerr(g_glog_fp); /* keep tailing past EOF */
+    obor_game_log_forward(g_game_log, &g_glog_reader, 100, gamelog_emit, NULL);
 }
 
 static void gamelog_close(void)
 {
-    if (g_glog_fp) {
-        fclose(g_glog_fp);
-        g_glog_fp = NULL;
-    }
+    memset(&g_glog_reader, 0, sizeof(g_glog_reader));
 }
 
-/* special-move macros: L2/R2/L3/R3 replay the active character's own com
+/* special-move macros: L3/R3 replay the active character's own com
  * sequences (parsed from the pak by anybor_padmap.h) */
 typedef struct {
     uint16_t steps[OBOR_PM_MAXSTEP]; /* resolved: F/B already absolute */
@@ -984,10 +1136,9 @@ typedef struct {
     int phase;   /* frames left in current step (press then gap) */
 } macro_state;
 static macro_state g_macro[OBOR_MAX_PLAYERS];
-static unsigned char g_macro_prev[OBOR_MAX_PLAYERS][4];
+static unsigned char g_macro_prev[OBOR_MAX_PLAYERS][OBOR_PM_MAXSEQ];
 
-static const unsigned kMacroPad[4] = {
-    RETRO_DEVICE_ID_JOYPAD_L2, RETRO_DEVICE_ID_JOYPAD_R2,
+static const unsigned kMacroPad[2] = {
     RETRO_DEVICE_ID_JOYPAD_L3, RETRO_DEVICE_ID_JOYPAD_R3,
 };
 
@@ -1017,7 +1168,7 @@ static int macro_frame(int pl)
     macro_state *m = &g_macro[pl];
 
     /* fire detection on the free pad buttons */
-    for (int k = 0; k < 4; k++) {
+    for (int k = 0; k < 2; k++) {
         int16_t v = input_state_cb((unsigned)pl, RETRO_DEVICE_JOYPAD, 0,
                                    kMacroPad[k]);
         int was = g_macro_prev[pl][k];
@@ -1050,7 +1201,8 @@ static int macro_frame(int pl)
 
     /* drive the sequence: press for a couple frames, then a release gap */
     uint16_t mask = (m->phase > MACRO_GAP_FRAMES) ? m->steps[m->step] : 0;
-    for (int btn = 0; btn < OBOR_BTN_COUNT; btn++)
+    /* the credit button is not part of a macro: the caller keeps it live */
+    for (int btn = 0; btn < OBOR_BTN_CREDIT; btn++)
         p_set_button(pl, btn, (mask >> btn) & 1);
     if (--m->phase <= 0) {
         m->step++;
@@ -1150,105 +1302,30 @@ static void error_reason(const char *reason)
 
 static void engine_log_begin(void)
 {
-    char path[2048];
     g_engine_error_context = true;
-    g_engine_log_fresh = false;
+    g_engine_log_fresh = true; /* the memory buffer starts empty with each load */
+    if (!g_game_log) g_game_log = obor_game_log_new();
+    obor_game_log_reset(g_game_log);
+    memset(&g_glog_reader, 0, sizeof(g_glog_reader));
+    if (!opt_is_on("anybor_file_logging", true)) return; /* Off: no file I/O at all */
+    char path[2048];
     int n = snprintf(path, sizeof(path), "%s/%s/Logs/OpenBorLog.txt",
                      g_game_dir, g_logical_engine);
     if (n < 0 || (size_t)n >= sizeof(path)) return;
-    /* The engine truncates this per-session log itself. Remove the old entry
-     * first so a boot failure before its logger opens cannot reuse old text. */
-    g_engine_log_fresh = !obor_remove(path) || errno == ENOENT;
+    /* The engine truncates this per-session log itself; removing the old file
+     * first leaves no stale text if the engine fails before opening it. */
+    (void)obor_remove(path);
 }
 
-/* Read only the active profile's log. Some engines append the reason after
- * shutdown accounting; that accounting is not the game loading error. */
+/* Reason of a load failure, read from the in-memory game log only. Some
+ * engines append the reason after shutdown accounting; that accounting is not
+ * the game loading error. */
 static bool engine_log_error(char *out, size_t cap)
 {
     if (!out || !cap) return false;
     if (g_engine_error_context && g_vtbl && p_get_fault_message(out, (uint32_t)cap)) return true;
-    if (!g_engine_error_context || !g_engine_log_fresh || !g_game_dir[0] || !g_logical_engine[0]) return false;
-    char path[2048];
-    int n = snprintf(path, sizeof(path), "%s/%s/Logs/OpenBorLog.txt",
-                     g_game_dir, g_logical_engine);
-    if (n < 0 || (size_t)n >= sizeof(path)) return false;
-#if defined(_WIN32)
-    DWORD attributes = obor_win_attributes(path);
-    if (attributes == INVALID_FILE_ATTRIBUTES ||
-        (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))) return false;
-    FILE *fp = obor_fopen(path, "rb");
-#else
-    int fd = obor_open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
-    if (fd < 0) return false;
-    struct stat st;
-    if (fstat(fd, &st) || !S_ISREG(st.st_mode)) { close(fd); return false; }
-    FILE *fp = fdopen(fd, "rb");
-    if (!fp) close(fd);
-#endif
-    if (!fp) return false;
-    /* A log is a diagnostic fallback, with bounded work even if replaced by
-     * an unexpectedly large file. Do not interpret a leading partial line. */
-    if (fseek(fp, 0, SEEK_END)) { fclose(fp); return false; }
-    long bytes = ftell(fp);
-    if (bytes < 0) { fclose(fp); return false; }
-    long start = bytes > 65536 ? bytes - 65536 : 0;
-    if (fseek(fp, start, SEEK_SET)) { fclose(fp); return false; }
-    char line[512];
-    size_t remaining = 65536;
-    long position = start;
-    bool discard = start != 0;
-    bool marker = false, found = false, shutdown_summary = false;
-    while (remaining && fgets(line, (int)(remaining < sizeof(line)-1 ? remaining+1 : sizeof(line)), fp)) {
-        long next = ftell(fp);
-        if (next <= position || (uint64_t)(next-position) > remaining) break;
-        remaining -= (size_t)(next-position);
-        position = next;
-        if (discard) {
-            if (strchr(line, '\n')) discard = false;
-            continue;
-        }
-        if (strstr(line, "An Error Occurred")) {
-            marker = true;
-            found = false;
-            shutdown_summary = false;
-            continue;
-        }
-        if (!marker) continue;
-        size_t len = strlen(line);
-        while (len && (line[len - 1] == '\n' || line[len - 1] == '\r'))
-            line[--len] = '\0';
-        if (line[0] == '*' && strstr(line, "Shutting Down")) {
-            shutdown_summary = true;
-            continue;
-        }
-        if (shutdown_summary) {
-            if (line[0] == '*' && strstr(line, " Done "))
-                shutdown_summary = false;
-            continue;
-        }
-        if (!len || line[0] == '*') continue;
-        const char *text = line;
-        while (*text == ' ' || *text == '\t') ++text;
-        if (!*text) continue;
-        const char *amount = NULL;
-        if (!strncmp(text, "Total Ram:", 10)) amount = text + 10;
-        else if (!strncmp(text, "Free Ram:", 9)) amount = text + 9;
-        else if (!strncmp(text, "Used Ram:", 9)) amount = text + 9;
-        if (amount) {
-            while (*amount == ' ' || *amount == '\t') ++amount;
-            const char *digits = amount;
-            while (*amount >= '0' && *amount <= '9') ++amount;
-            if (amount != digits && !strcmp(amount, " Bytes")) {
-                shutdown_summary = true;
-                continue;
-            }
-        }
-        snprintf(out, cap, "%s", line);
-        found = true;
-        break;
-    }
-    fclose(fp);
-    return found;
+    if (!g_engine_error_context || !g_engine_log_fresh) return false;
+    return obor_game_log_error(g_game_log, out, cap) != 0;
 }
 
 static void stop_faulted_engine(void)
@@ -1331,19 +1408,33 @@ static void present_error_frame(void)
 void retro_set_environment(retro_environment_t cb)
 {
     env_cb = cb;
+    unsigned cov = 0;
+    bool answered = cb(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &cov);
+    /* A frontend can read the system info of the running core by calling
+     * this again, first with a callback that answers only system info
+     * requests, then with its own callback while it ignores every request.
+     * Neither call answers the version or keeps a declaration, so once a
+     * callback has answered, the declaration made with it stays: its
+     * categories, the set values and the display hints. */
+    if (!answered && g_options_env) return;
+    if (answered) g_options_env = cb;
+    else cov = 0;
     g_engine_options_visible = -1;
     g_crt_options_visible = -1;
+    g_dip_options_visible = -1;
+    g_options_v2 = NULL;
+    g_legacy_variables = NULL;
+    g_published_set_count = 0;
+    g_sets_pending = false;
     size_t n_profiles = sizeof(kProfiles) / sizeof(kProfiles[0]);
 
-    unsigned cov = 0;
-    if (!cb(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &cov))
-        cov = 0;
     /* Each build range has its own bounded ABI value list. */
     if (cov >= 2) {
         static struct retro_core_option_v2_category cats[] = {
             { "video", "Video", "Video output." },
             { "input", "Input", "Controller behaviour." },
             { "system", "System", "Engine and save state settings." },
+            { "dip_switches", "DIP Switches", "Machine type, secrets, credits, lives, health and energy settings." },
             { "development", "Development", "Tools for exercising content." },
             { NULL, NULL, NULL },
         };
@@ -1378,10 +1469,6 @@ void retro_set_environment(retro_environment_t cb)
               NULL, "video",
               { { "None", NULL }, { "Left", NULL }, { "Right", NULL }, { "Upside Down", NULL },
                 { NULL, NULL } }, "None" },
-            { "anybor_content_overrides", "Content Override Directives", "Content Override Directives",
-              "Applies CRT and game-resolution presentation directives declared by this content.",
-              NULL, "video",
-              { { "On", NULL }, { "Off", NULL }, { NULL, NULL } }, "On" },
             { "anybor_analog", "Left Analog Stick as D-Pad",
               "Left Analog Stick as D-Pad",
               "Move with the left stick in addition to the D-pad.",
@@ -1392,8 +1479,8 @@ void retro_set_environment(retro_environment_t cb)
               "Enable controller vibration for game effects.",
               NULL, "input",
               { { "On", NULL }, { "Off", NULL }, { NULL, NULL } }, "On" },
-            { "anybor_macros", "Special Move Macros (L2/R2/L3/R3)",
-              "Special Move Macros (L2/R2/L3/R3)",
+            { "anybor_macros", "Special Move Macros (L3/R3)",
+              "Special Move Macros (L3/R3)",
               "Bind the active character's special-move sequences (from the "
               "game's own movelist) to the free shoulder/stick buttons. "
               "Pressing one performs the full input sequence.",
@@ -1419,12 +1506,133 @@ void retro_set_environment(retro_environment_t cb)
               NULL, "system",
               { { "On", NULL }, { "Off", NULL }, { NULL, NULL } },
               OBOR_STATE_COMPRESSION_DEFAULT },
+            { "anybor_screenshot_files", "Screenshot Key Saves Images",
+              "Screenshot Key Saves Images",
+              "On saves an image to the game's ScreenShots folder when the "
+              "screenshot key is pressed and the game allows it. Off saves "
+              "no image; the key stays available to the game. Changes apply when "
+              "content is loaded.",
+              NULL, "system",
+              { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+            { "anybor_file_logging", "File Logging",
+              "File Logging",
+              "On writes the engine's OpenBorLog.txt and ScriptLog.txt to the "
+              "game's Logs folder as it runs. Off creates and writes neither "
+              "file; the load-failure message and Forward Game Log still work. "
+              "Changes apply when content is loaded.",
+              NULL, "system",
+              { { "On", NULL }, { "Off", NULL }, { NULL, NULL } }, "On" },
             { "anybor_gamelog", "Forward Game Log",
               "Forward Game Log",
               "Mirror the game's OpenBorLog into the frontend log "
               "(useful to debug mods).",
               NULL, "system",
               { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+            { "anybor_system_type", "System Type",
+              "System Type",
+              "Default (Game Console) plays the game as its engine build does. Arcade "
+              "Machine plays it as a coin-operated machine: the title shows INSERT COIN, "
+              "or FREE PLAY with Coins Per Credit 0 (Free Play); coins buy credits as "
+              "Coins Per Credit sets, and Start with a credit "
+              "leads to the game's mode menu, and the main menu and options are not "
+              "reachable. Start during play does not pause the game. A finished game "
+              "returns to the title. Once the game is loaded, "
+              "one Arcade Machine value per mode starts that mode directly. Arcade "
+              "Machine hides Unlock All Secrets and Allow Inserting Coins and treats "
+              "both as On, and hides Credits: the machine starts with no credits. "
+              "Changes apply when content is loaded.",
+              NULL, "dip_switches",
+              { { "Default", "Default (Game Console)" }, { "Arcade Machine", NULL }, { NULL, NULL } },
+              "Default" },
+            { "anybor_coins_per_credit", "Coins Per Credit",
+              "Coins Per Credit",
+              "The price of a credit on an Arcade Machine. 1/4 and 1/2 give four or "
+              "two credits for each coin, 1 one credit per coin, and 2 to 9 need that "
+              "many coins for each credit; until a credit is complete the title shows "
+              "how many coins are still missing. 0 (Free Play) lets Start alone begin "
+              "a game, and the title shows FREE PLAY. Shown only with an Arcade "
+              "Machine System Type. Changes apply when content is loaded.",
+              NULL, "dip_switches",
+              { { "1/4", NULL }, { "1/2", NULL }, { "0", "0 (Free Play)" }, { "1", NULL },
+                { "2", NULL }, { "3", NULL }, { "4", NULL }, { "5", NULL }, { "6", NULL },
+                { "7", NULL }, { "8", NULL }, { "9", NULL }, { NULL, NULL } },
+              "1" },
+            { "anybor_coin_slots", "Coin Slots",
+              "Coin Slots",
+              "How the coins of an Arcade Machine are shared. Game-Defined follows the "
+              "game: one credit pool for all players, or one per player when the "
+              "game keeps credits per player. Shared gives all players one coin "
+              "slot and one credit pool. Individual gives each player a coin slot, "
+              "that player's Insert Coin, and a credit pool of their own. Shown only "
+              "with an Arcade Machine System Type. Changes apply when content is "
+              "loaded.",
+              NULL, "dip_switches",
+              { { "Game-Defined", NULL }, { "Shared", NULL }, { "Individual", NULL }, { NULL, NULL } },
+              "Game-Defined" },
+            { "anybor_unlock_all_secrets", "Unlock All Secrets",
+              "Unlock All Secrets",
+              "On unlocks the game's secrets (locked modes, secret characters and "
+              "unlockable backgrounds) as if the game had been completed, in memory "
+              "only. The saved game is never changed. Off keeps the saved progress. "
+              "Changes apply when content is loaded.",
+              NULL, "dip_switches",
+              { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+            { "anybor_allow_inserting_coins", "Allow Inserting Coins",
+              "Allow Inserting Coins",
+              "On lets each inserted coin add one credit while a level is being "
+              "played, and keeps the continue countdown at its full length when "
+              "no credits are left. Off leaves credits and the countdown as the "
+              "game defines them. Changes apply when content is loaded.",
+              NULL, "dip_switches",
+              { { "Off", NULL }, { "On", NULL }, { NULL, NULL } }, "Off" },
+            { "anybor_lives", "Lives",
+              "Lives",
+              "Replaces the number of lives each player starts with, in every game "
+              "mode, or turns on the engine's infinite lives, which the game shows "
+              "as 9. Game-Defined keeps the game's own value. A choice other than Game-Defined "
+              "removes the infinite lives entry from the game's cheat menu. Changes "
+              "apply when content is loaded.",
+              NULL, "dip_switches",
+              { { "Game-Defined", NULL }, { "1", NULL }, { "2", NULL }, { "3", NULL },
+                { "4", NULL }, { "5", NULL }, { "6", NULL }, { "7", NULL },
+                { "8", NULL }, { "9", NULL }, { "Infinite", NULL }, { NULL, NULL } },
+              "Game-Defined" },
+            { "anybor_credits", "Credits",
+              "Credits",
+              "Replaces the number of credits (continues) each game mode gives, "
+              "or turns on the engine's infinite credits (Free Play), which the game "
+              "shows as Free Play in place of the credits count. Game-Defined keeps the "
+              "game's own value. A choice other than Game-Defined removes the infinite "
+              "credits entry from the game's cheat menu. Changes apply when content "
+              "is loaded.",
+              NULL, "dip_switches",
+              { { "Game-Defined", NULL }, { "1", NULL }, { "2", NULL }, { "3", NULL },
+                { "4", NULL }, { "5", NULL }, { "6", NULL }, { "7", NULL },
+                { "8", NULL }, { "9", NULL }, { "Infinite", "Infinite (Free Play)" }, { NULL, NULL } },
+              "Game-Defined" },
+            { "anybor_health", "Health",
+              "Health",
+              "Infinite turns on the engine's infinite health. Game-Defined keeps the "
+              "game's own setting. Infinite removes the infinite health entry "
+              "from the game's cheat menu. Changes apply when content is loaded.",
+              NULL, "dip_switches",
+              { { "Game-Defined", NULL }, { "Infinite", NULL }, { NULL, NULL } },
+              "Game-Defined" },
+            { "anybor_energy", "Energy",
+              "Energy",
+              "Infinite energy for players, in engine profiles that provide it "
+              "(v3.0 7391-dev and later); it does nothing in earlier profiles. "
+              "Infinite removes the infinite energy entry from the game's cheat "
+              "menu. Changes apply when content is loaded.",
+              NULL, "dip_switches",
+              { { "Game-Defined", NULL }, { "Infinite", NULL }, { NULL, NULL } },
+              "Game-Defined" },
+            { "anybor_content_overrides", "Content Override Directives", "Content Override Directives",
+              "Applies the override directives of AnyBOR.ini rules and .anybor descriptors: engine profile, "
+              "presentation and CRT directives, controls and labels. Off ignores them; payload selection "
+              "and input preparation still apply. The engine and controls are read at content load.",
+              NULL, "development",
+              { { "On", NULL }, { "Off", NULL }, { NULL, NULL } }, "On" },
             { "anybor_clear_local_data", "Clear Current Game Saved Data on Load", NULL,
               "Deletes everything in this game's folder under AnyBOR before it loads, "
               "so the next run behaves like the first on this machine. Includes saved "
@@ -1469,7 +1677,12 @@ void retro_set_environment(retro_environment_t cb)
             }
         }
         expanded[output] = {};
+        g_system_type_definition = NULL;
+        for (size_t i = 0; i < output; ++i)
+            if (!strcmp(expanded[i].key, "anybor_system_type")) g_system_type_definition = &expanded[i];
+        system_type_values(0);
         static struct retro_core_options_v2 opts = { cats, expanded };
+        g_options_v2 = &opts;
         cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2, &opts);
         struct retro_core_options_update_display_callback display = { update_option_visibility };
         cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK, &display);
@@ -1494,10 +1707,9 @@ void retro_set_environment(retro_environment_t cb)
         { "anybor_crt_oversize_canvas_height", "CRT Oversize Canvas Height; 480px|Keep Game Height|240px|384px" },
         { "anybor_os_screen_orientation", "OS Screen Orientation; Horizontal|Vertical" },
         { "anybor_image_rotation", "Image Rotation; None|Left|Right|Upside Down" },
-        { "anybor_content_overrides", "Content Override Directives; On|Off" },
         { "anybor_analog", "Left Analog Stick as D-Pad; On|Off" },
         { "anybor_rumble", "Rumble; On|Off" },
-        { "anybor_macros", "Special Move Macros (L2/R2/L3/R3); On|Off" },
+        { "anybor_macros", "Special Move Macros (L3/R3); On|Off" },
         { "anybor_engine", "Automatic Engine Selection; On|Off" },
         { kEngineOptionGroups[0].key, values[0] },
         { kEngineOptionGroups[1].key, values[1] },
@@ -1506,12 +1718,27 @@ void retro_set_environment(retro_environment_t cb)
         { kEngineOptionGroups[4].key, values[4] },
         { "anybor_state_content", "Save State Content; " OBOR_STATE_CONTENT_VALUES },
         { "anybor_state_compression", "Save State Compression; " OBOR_STATE_COMPRESSION_VALUES },
+        { "anybor_screenshot_files", "Screenshot Key Saves Images; Off|On" },
+        { "anybor_file_logging", "File Logging; On|Off" },
         { "anybor_gamelog", "Forward Game Log; Off|On" },
+        { "anybor_system_type", g_system_type_legacy },
+        { "anybor_coins_per_credit", "Coins Per Credit; 1|2|3|4|5|6|7|8|9|1/4|1/2|0 (Free Play)" },
+        { "anybor_coin_slots", "Coin Slots; Game-Defined|Shared|Individual" },
+        { "anybor_unlock_all_secrets", "Unlock All Secrets; Off|On" },
+        { "anybor_allow_inserting_coins", "Allow Inserting Coins; Off|On" },
+        { "anybor_lives", "Lives; Game-Defined|1|2|3|4|5|6|7|8|9|Infinite" },
+        { "anybor_credits", "Credits; Game-Defined|1|2|3|4|5|6|7|8|9|Infinite (Free Play)" },
+        { "anybor_health", "Health; Game-Defined|Infinite" },
+        { "anybor_energy", "Energy; Game-Defined|Infinite" },
+        { "anybor_content_overrides", "Content Override Directives; On|Off" },
         { "anybor_clear_local_data", "Clear Current Game Saved Data on Load; Off|On" },
         { "anybor_clear_game_cache", "Clear Current Game Cache on Unload; On|Off" },
         { "anybor_clear_all_caches", "Clear All Game Caches on Load; On|Off" },
         { NULL, NULL },
     };
+    g_system_type_definition = NULL;
+    system_type_values(0);
+    g_legacy_variables = vars;
     cb(RETRO_ENVIRONMENT_SET_VARIABLES, (void *)vars);
     struct retro_core_options_update_display_callback display = { update_option_visibility };
     cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK, &display);
@@ -1884,6 +2111,27 @@ static bool boot_engine(void)
     boot.startup_progress = startup_model_progress;
     boot.content_level_rate = content_level_rate;
     boot.content_numeric_overrides = content_numeric_overrides;
+    boot.screenshot_files = opt_is_on("anybor_screenshot_files", false) ? 1 : 0;
+    boot.log_files = opt_is_on("anybor_file_logging", true) ? 1 : 0;
+    boot.allow_credits = opt_is_on("anybor_allow_inserting_coins", false) ? 1 : 0;
+    boot.unlock_all_modes = opt_is_on("anybor_unlock_all_secrets", false) ? 1 : 0;
+    boot.lives = opt_cheat_amount("anybor_lives");
+    boot.credits = opt_cheat_amount("anybor_credits");
+    boot.health = !strcmp(option_value("anybor_health"), "Infinite") ? 1 : 0;
+    boot.energy = !strcmp(option_value("anybor_energy"), "Infinite") ? 1 : 0;
+    boot.system_type = system_type_option();
+    boot.sets_loaded = engine_sets_loaded;
+    boot.coins_per_credit = coins_per_credit_option();
+    boot.coin_slots = coin_slots_option();
+    if (boot.system_type) {
+        /* The arcade machine treats both hidden options as On. Credits is hidden
+         * too: the machine starts with no credits, and free play comes from
+         * Coins Per Credit 0. */
+        boot.allow_credits = 1;
+        boot.unlock_all_modes = 1;
+        boot.credits = boot.coins_per_credit ? 0 : -1;
+    }
+    boot.log_write = game_log_sink;
     g_content_level = -1;
     obor_engine_region regions[OBOR_MAX_ENGINE_REGIONS];
     const size_t n_eng = sizeof(kEngineDefs) / sizeof(kEngineDefs[0]);
@@ -1943,6 +2191,7 @@ void retro_reset(void)
         return;
     /* Archive descriptors are read from the ZIP, not from an extracted cache.
      * A descriptor may also change its payload between restarts. */
+    sample_content_override_directives();
     bool reroute = g_zip_engine_scanned || g_content_choice.descriptor[0];
     if (!reroute && g_content_choice.source[0]) {
         char target[4096];
@@ -2100,7 +2349,8 @@ static void ginput_init(void)
             else if (!strcmp(btn, "jump")) id = RETRO_DEVICE_ID_JOYPAD_B;
             else if (!strcmp(btn, "special")) id = RETRO_DEVICE_ID_JOYPAD_A;
             else if (!strcmp(btn, "start")) id = RETRO_DEVICE_ID_JOYPAD_START;
-            else if (!strcmp(btn, "esc")) id = RETRO_DEVICE_ID_JOYPAD_SELECT;
+            else if (!strcmp(btn, "esc")) id = RETRO_DEVICE_ID_JOYPAD_L2;
+            else if (!strcmp(btn, "credit")) id = RETRO_DEVICE_ID_JOYPAD_SELECT;
             if (id != 999) {
                 g_gsegs[g_ngsegs].from = from;
                 g_gsegs[g_ngsegs].to = to;
@@ -2130,7 +2380,9 @@ static int ginput_state(unsigned id)
     return 0;
 }
 
-/* RetroPad -> OpenBOR mapping (per player). */
+/* RetroPad -> OpenBOR mapping (per player). Add a row to the input
+ * descriptors in anybor_padmap.h when this table changes. L3 and R3 are the
+ * special-move macro buttons (kMacroPad) and are not listed here. */
 static const struct { unsigned retro; int obor; } kPadMap[] = {
     { RETRO_DEVICE_ID_JOYPAD_UP, OBOR_BTN_UP },
     { RETRO_DEVICE_ID_JOYPAD_DOWN, OBOR_BTN_DOWN },
@@ -2143,7 +2395,9 @@ static const struct { unsigned retro; int obor; } kPadMap[] = {
     { RETRO_DEVICE_ID_JOYPAD_L, OBOR_BTN_ATTACK3 },
     { RETRO_DEVICE_ID_JOYPAD_R, OBOR_BTN_ATTACK4 },
     { RETRO_DEVICE_ID_JOYPAD_START, OBOR_BTN_START },
-    { RETRO_DEVICE_ID_JOYPAD_SELECT, OBOR_BTN_ESC },
+    { RETRO_DEVICE_ID_JOYPAD_L2, OBOR_BTN_ESC },
+    { RETRO_DEVICE_ID_JOYPAD_R2, OBOR_BTN_SCREENSHOT },
+    { RETRO_DEVICE_ID_JOYPAD_SELECT, OBOR_BTN_CREDIT },
 };
 
 static bool present_audio_frame(const int16_t *samples, int32_t frames,
@@ -2202,9 +2456,6 @@ static bool run_game_tick(bool frontend_rewind, bool deliver_video)
                            audio_frame.frames >= 0 && audio_frame.frames <= 2048;
     if (!rewind_replay) {
         for (int pl = 0; pl < OBOR_MAX_PLAYERS; pl++) {
-            /* an in-flight special-move macro owns this player's pad */
-            if (macro_frame(pl))
-                continue;
             /* left analog stick doubles as the D-pad (threshold at half
              * deflection) — beat'em'up movement is 8-way digital anyway */
             int16_t ax = 0, ay = 0;
@@ -2233,6 +2484,12 @@ static bool run_game_tick(bool frontend_rewind, bool deliver_video)
                 if (v) pressed |= 1u<<kPadMap[i].obor;
             }
             pressed = obor_content_buttons(g_content_choice.controls, pressed);
+            /* an in-flight special-move macro owns this player's pad, except
+             * for the credit button */
+            if (macro_frame(pl)) {
+                p_set_button(pl, OBOR_BTN_CREDIT, (pressed>>OBOR_BTN_CREDIT)&1u);
+                continue;
+            }
             for (int button=0;button<OBOR_BTN_COUNT;++button)
                 p_set_button(pl, button, (pressed>>button)&1u);
         }
@@ -2351,6 +2608,7 @@ static bool run_game_tick(bool frontend_rewind, bool deliver_video)
 
 void retro_run(void)
 {
+    publish_system_type_sets();
     if (g_loading) {
         loading_run();
         return;
@@ -2448,7 +2706,9 @@ typedef struct {
     char logical_engine[48];
     char saved[1024], pak[4096];
     char error_path[sizeof(g_error_path)];
-    FILE *trace, *glog;
+    FILE *trace;
+    obor_game_log *game_log;
+    obor_game_log_reader game_log_reader;
     obor_profile_state profile;
     gseg input_segments[16];
     int input_segment_count;
@@ -2494,7 +2754,8 @@ static void glue_save(glue_regs *r)
     memcpy(r->saved, g_save_dir, sizeof(g_save_dir));
     memcpy(r->pak, g_pak_path, sizeof(g_pak_path));
     memcpy(r->error_path, g_error_path, sizeof(g_error_path));
-    r->trace = g_trace; r->glog = g_glog_fp;
+    r->trace = g_trace;
+    r->game_log = g_game_log; r->game_log_reader = g_glog_reader;
     r->profile = g_profile;
     memcpy(r->input_segments, g_gsegs, sizeof(g_gsegs));
     r->input_segment_count = g_ngsegs;
@@ -2542,7 +2803,8 @@ static void glue_load(const glue_regs *r)
     memcpy(g_pak_path, r->pak, sizeof(g_pak_path));
     memcpy(g_error_path, r->error_path, sizeof(g_error_path));
     /* FILE objects belong to this frontend process, never to a snapshot. */
-    g_trace = r->trace; g_glog_fp = r->glog;
+    g_trace = r->trace;
+    g_game_log = r->game_log; g_glog_reader = r->game_log_reader;
     g_profile = r->profile;
     memcpy(g_gsegs, r->input_segments, sizeof(g_gsegs));
     g_ngsegs = r->input_segment_count;
@@ -2754,6 +3016,7 @@ static bool select_engine_vtbl(const char *engine, char *err, int err_len)
 
 static void decide_engine(void)
 {
+    sample_content_override_directives();
     g_content_triage = false;
     g_selection_error[0] = '\0';
     char opt[48];
@@ -3195,6 +3458,8 @@ __attribute__((constructor)) static void obor_arena_claim(void)
 __attribute__((destructor)) static void glue_module_unload(void)
 {
     content_stop();
+    free(g_game_log);
+    g_game_log = NULL;
     free(g_pristine);
     g_pristine = NULL;
     if (g_arena_owned) {
@@ -3274,6 +3539,7 @@ static bool load_game(const struct retro_game_info *info, bool retry, bool prepa
     }
 
     char routed[4096];
+    sample_content_override_directives();
     g_content_choice.presentation = {};
     if (!obor_content_loose(g_pak_path, routed, sizeof(routed), g_content_choice)) {
         error_reason("Invalid, ambiguous or unavailable .anybor content descriptor.");
@@ -3645,6 +3911,7 @@ static bool loading_begin(const struct retro_game_info *info, bool retry)
     char path[sizeof(g_error_path)];
     abspath(info->path, path, sizeof(path));
     content_stop(retry);
+    sample_content_override_directives();
     if (!retry) request_frontend_rotation(OBOR_ROTATION_NONE);
     snprintf(g_error_path, sizeof(g_error_path), "%s", path);
     enum retro_pixel_format format = RETRO_PIXEL_FORMAT_XRGB8888;

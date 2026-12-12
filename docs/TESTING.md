@@ -29,6 +29,7 @@ python3 tools/test_geometry.py --core anybor_libretro.so
 python3 tools/test_rewind.py
 python3 tools/test_state_options.py
 python3 tools/test_multiplayer.py
+python3 tools/test_key_setup_menu.py
 python3 tools/test_6330_6510.py --core anybor_libretro.so
 python3 tools/test_animation_scripts.py --core anybor_libretro.so
 python3 tools/test_script_timestamps.py
@@ -147,13 +148,25 @@ These short synthetic cases are contract tests, not full game playthroughs.
 The multiplayer suite joins four players in an original diagnostic game.
 Game scripts report held buttons and press/release edges
 for each player. The suite checks isolated and simultaneous buttons, left
-sticks, combined stick/D-pad directions and saved configurations. Profile 8023-ncc-dev
+sticks, combined stick/D-pad directions and saved configurations. The profiles
+from v3.0 6997-dev onward that keep key rows in the settings record also check
+that saved rows for players 2-4 with no binding stay empty and that a partly
+bound row is kept. Profile 8023-ncc-dev
 also checks independent saved device mappings and recovery from a truncated
 controls file. The host accepts independent `OBOR_INPUT_P1` through
 `OBOR_INPUT_P4` timelines; `OBOR_INPUT` remains available for player one.
 Optional `--host`, `--runner` and `--windows` arguments support the same
 checks under emulation or Wine. These tests inject virtual RetroPad inputs;
 physical controller pairing remains the frontend's responsibility.
+
+The key setup suite opens Control Options from the main menu and edits player
+1's keys in the engine's own menu, for each physical engine and the profiles
+where that menu changes. Each row opens with a held button, which is not bound
+to it. Escape cancels a waiting row and keeps the menu open;
+one button is then bound to two rows and saved with OK. The suite reads the
+saved row from the settings record and, after a new boot, the bound buttons
+through `playerkeys` in a level. The 7391-dev and 8023-ncc-dev per-device
+menus bind one button and check the saved device mapping as controls.
 
 The native runtime regression also compiles authored historical player-property
 calls in every profile using engine 3842, on both sides of the rejected-value

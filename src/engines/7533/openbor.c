@@ -11,35 +11,37 @@
  * check read the active frontend content after it has been validated and
  * prepared. Allocate each model's animation pointer table through the
  * highest animation index that model uses, and bound cache, copy and cleanup
- * paths to that capacity. Ignore optional defense and offense entries
- * outside the configured attack-type range with a log warning before
- * accessing their tables. Yield after each newly completed model during
- * explicit model-list or level preparation, and defer states until that
- * preparation has cleaned up its intermediate parsers and handles.
- * Initialize all four RetroPads and repair legacy unbound player profiles
- * without replacing custom bindings. Return a defined null result for absent
- * colourmap models or tables while retaining valid palette fallback. Keep
- * selected palette-conversion reads bounded and reject missing maps or
- * flags, while preserving unselected slots and native allocation failure
- * callbacks. Check destination animation capacity when retaining an
- * animation across model changes, preserving the native fallback and timing.
- * Access script-container pointer slots with byte copies, preserving record
- * layout, pointer values and native copy/cleanup order. Pointer-slot
- * allocation and release accept byte storage without imposing pointer
- * alignment on a packed field. Release each sprite owner once and complete
- * cleanup independently of alias counts. Preserve native sprite-map capacity
- * policies, check allocation extents and retain existing storage and
- * capacity when growth is unavailable. Validate sprite-node allocations and
- * release partial resources without changing existing owners. Check cached
- * sprite availability before reading metadata and ignore cache requests for
- * absent nodes. Select source-defined combat, drawing, palette, music,
- * startup/menu/default and saved-record behavior for profiles 7530, 7555,
- * 7556 and 7735. Preserve native binding animation selection, direction
- * adjustments, position recipient, authored body-box depth, collision and
- * wall placement, entity-removal script arguments, volume defaults and
- * settings record sizes for earlier profiles. Preserve native cheat
- * selection, menu labels, default flags, hit factors, blocking, model
- * directives, shadow settings and drawing, reaction settings and death
+ * paths to that capacity. Move a grown table to new storage and repoint
+ * every cached model and entity that shares it before releasing the old
+ * table; entity repointing contributed by zanac (AnyBOR-libretro pull
+ * request 18). Ignore optional defense and offense entries outside the
+ * configured attack-type range with a log warning before accessing their
+ * tables. Yield after each newly completed model during explicit model-list
+ * or level preparation, and defer states until that preparation has cleaned
+ * up its intermediate parsers and handles. Initialize all four RetroPads and
+ * give each its own default key row, keeping each saved key row as stored.
+ * Return a defined null result for absent colourmap models or tables while
+ * retaining valid palette fallback. Keep selected palette-conversion reads
+ * bounded and reject missing maps or flags, while preserving unselected
+ * slots and native allocation failure callbacks. Check destination animation
+ * capacity when retaining an animation across model changes, preserving the
+ * native fallback and timing. Access script-container pointer slots with
+ * byte copies, preserving record layout, pointer values and native
+ * copy/cleanup order. Pointer-slot allocation and release accept byte
+ * storage without imposing pointer alignment on a packed field. Release each
+ * sprite owner once and complete cleanup independently of alias counts.
+ * Preserve native sprite-map capacity policies, check allocation extents and
+ * retain existing storage and capacity when growth is unavailable. Validate
+ * sprite-node allocations and release partial resources without changing
+ * existing owners. Check cached sprite availability before reading metadata
+ * and ignore cache requests for absent nodes. Select source-defined combat,
+ * drawing, palette, music, startup/menu/default and saved-record behavior
+ * for profiles 7530, 7555, 7556 and 7735. Preserve native binding animation
+ * selection, direction adjustments, position recipient, authored body-box
+ * depth, collision and wall placement, entity-removal script arguments,
+ * volume defaults and settings record sizes for earlier profiles. Preserve
+ * native cheat selection, menu labels, default flags, hit factors, blocking,
+ * model directives, shadow settings and drawing, reaction settings and death
  * sequences. Restore original running model values, player movement, NPC
  * chase and follow, combat target checks, and model type-mask defaults and
  * inheritance. Preserve historical HUD bar options, alignment and per-actor
@@ -860,6 +862,59 @@ int			        lbartext[4]			= { -1, 0, 0, 0};			// Array for adjusting HP status
 int                 pmp[4][2]			= {{0, 0}, {0, 0}, {0, 0}, {0, 0}}; // Used for customizable player mpbar
 int                 spdirection[4]		= {1, 0, 1, 0};			// Used for Select Player Direction for select player screen
 int                 bonus				= 0;					// Used for unlocking Bonus difficulties
+
+/* AnyBOR: System Type (defined with the credit button below). */
+static int obor_arcade_first_credits(int p);
+static int obor_arcade_can_join(int p);
+static int obor_arcade_free(void);
+static const char *obor_arcade_insert(int pool);
+
+/* AnyBOR: the core's Cheats options. A Lives, Credits, Health or Energy choice
+ * other than Default replaces the game's own cheat of that name: its menu entry
+ * is hidden and its state follows the option. Unlock All Secrets treats the game
+ * as completed in memory only; nothing is written to the save file. */
+#define OBOR_UNLOCKED_BONUS 1000000
+static int obor_bonus(void)
+{
+    return obor_unlock_all_modes ? OBOR_UNLOCKED_BONUS : bonus;
+}
+
+/* AnyBOR: Infinite Credits or Infinite Lives chosen in the core options
+ * show Free Play in place of the credits text and 9 lives. The game's own
+ * cheat, and content that turns it on, keep the original display. */
+#define OBOR_CREDIT_TEXT (obor_credits_option < 0 ? Tr("Free Play") : Tr("Credit %i"))
+#define OBOR_LIVES_SHOWN(n) (obor_lives_option < 0 && (n) > 0 ? 9 : (n))
+
+static void obor_cheat_apply(void)
+{
+    e_cheat_options menu = CHEAT_OPTIONS_NONE, active = CHEAT_OPTIONS_NONE, on = CHEAT_OPTIONS_NONE;
+    if(obor_lives_option)
+    {
+        menu |= obor_profile_cheat_mask(CHEAT_OPTIONS_LIVES_MENU);
+        active |= obor_profile_cheat_mask(CHEAT_OPTIONS_LIVES_ACTIVE);
+        if(obor_lives_option < 0) on |= obor_profile_cheat_mask(CHEAT_OPTIONS_LIVES_ACTIVE);
+    }
+    if(obor_credits_option)
+    {
+        menu |= obor_profile_cheat_mask(CHEAT_OPTIONS_CREDITS_MENU);
+        active |= obor_profile_cheat_mask(CHEAT_OPTIONS_CREDITS_ACTIVE);
+        if(obor_credits_option < 0) on |= obor_profile_cheat_mask(CHEAT_OPTIONS_CREDITS_ACTIVE);
+    }
+    if(obor_health_option)
+    {
+        menu |= obor_profile_cheat_mask(CHEAT_OPTIONS_HEALTH_MENU);
+        active |= obor_profile_cheat_mask(CHEAT_OPTIONS_HEALTH_ACTIVE);
+        on |= obor_profile_cheat_mask(CHEAT_OPTIONS_HEALTH_ACTIVE);
+    }
+    if(obor_energy_option)
+    {
+        menu |= obor_profile_cheat_mask(CHEAT_OPTIONS_ENERGY_MENU);
+        active |= obor_profile_cheat_mask(CHEAT_OPTIONS_ENERGY_ACTIVE);
+        on |= obor_profile_cheat_mask(CHEAT_OPTIONS_ENERGY_ACTIVE);
+    }
+    global_config.cheats = (global_config.cheats & ~(menu | active)) | on;
+}
+
 int                 versusdamage		= 2;					// Used for setting mode. (ability to hit other players)
 int                 z_coords[3]			= {0, 0, 0};				// Used for setting customizable walkable area
 int                 rush[6]				= {0, 2, 3, 3, 3, 3};
@@ -2631,19 +2686,6 @@ static void libretro_default_buttons(int player)
     for(button = 0; button < SDID_ESC; ++button)
         savedata.keys[player][button] = keys[button] + player * OBOR_KEYSPAN;
 }
-
-static void libretro_restore_unbound_players(void)
-{
-    int player, button;
-    for(player = 1; player < MAX_PLAYERS; ++player)
-    {
-        for(button = 0; button < SDID_ESC; ++button)
-            if(savedata.keys[player][button] != CONTROL_NONE)
-                break;
-        if(button == SDID_ESC)
-            libretro_default_buttons(player);
-    }
-}
 #endif
 
 void clearbuttons(int player)
@@ -2993,9 +3035,6 @@ void loadsettings()
 #else
     clearsettings();
 #endif
-#ifdef LIBRETRO
-    libretro_restore_unbound_players();
-#endif
 }
 
 void loadfromdefault()
@@ -3023,9 +3062,6 @@ void loadfromdefault()
     }
 #else
     clearsettings();
-#endif
-#ifdef LIBRETRO
-    libretro_restore_unbound_players();
 #endif
 }
 
@@ -5535,7 +5571,7 @@ int is_model_selectable(s_model *model)
 
 	// 2019-01-02 DC: Not sure what this is. 
 	// TO DO - Document clearcount vs. bonus.
-	if (model->clearcount > bonus)
+	if (model->clearcount > obor_bonus())
 	{
 		return 0;
 	}
@@ -13580,16 +13616,41 @@ static int model_animation_reserve(s_model *model, int animation_id)
 {
     int capacity;
     s_anim **animation;
+    s_anim **previous;
+    size_t i;
     if(!model || animation_id < 0 || animation_id >= max_animations) return 0;
     if(animation_id < model->animation_capacity) return 1;
     capacity = (animation_id + 64) & ~63;
     if(capacity > max_animations) capacity = max_animations;
-    animation = realloc(model->animation, sizeof(*animation) * capacity);
+    /* A grown table moves to new storage. Subclassed models share their
+     * parent's table and every entity copies its model by value, so each
+     * holder of the previous table is repointed before it is released. */
+    animation = calloc(capacity, sizeof(*animation));
     if(!animation) return 0;
-    memset(animation + model->animation_capacity, 0,
-           sizeof(*animation) * (capacity - model->animation_capacity));
+    previous = model->animation;
+    if(previous)
+    {
+        memcpy(animation, previous, sizeof(*animation) * model->animation_capacity);
+        for(i = 0; model_cache && i < (size_t)models_cached; i++)
+        {
+            if(model_cache[i].model && model_cache[i].model->animation == previous)
+            {
+                model_cache[i].model->animation = animation;
+                model_cache[i].model->animation_capacity = capacity;
+            }
+        }
+        for(i = 0; ent_list && i < (size_t)ent_list_size; i++)
+        {
+            if(ent_list[i] && ent_list[i]->modeldata.animation == previous)
+            {
+                ent_list[i]->modeldata.animation = animation;
+                ent_list[i]->modeldata.animation_capacity = capacity;
+            }
+        }
+    }
     model->animation = animation;
     model->animation_capacity = capacity;
+    free(previous);
     return 1;
 }
 
@@ -23172,7 +23233,7 @@ void updatestatus()
                 player[i].playkeys = 0;
             }
         }
-        else if( !nojoin && (player[i].credits || credits || (!player[i].hasplayed && noshare)) )
+        else if( !nojoin && (player[i].credits || credits || (!player[i].hasplayed && noshare && obor_arcade_can_join(i))) )
         {
             if(player[i].playkeys & FLAG_START)
             {
@@ -23192,9 +23253,9 @@ void updatestatus()
                     timeleft = level->settime * COUNTER_SPEED;    // Feb 24, 2005 - This line moved here to set custom time
                 }
 
-                if(!player[i].hasplayed && noshare)
+                if(!player[i].hasplayed && noshare && obor_arcade_can_join(i))
                 {
-                    player[i].credits = CONTINUES;
+                    player[i].credits = obor_arcade_first_credits(i);
                 }
 
                 if(!(global_config.cheats & CHEAT_OPTIONS_CREDITS_ACTIVE))
@@ -23757,7 +23818,7 @@ void predrawstatus()
             }
 
             font_printf(videomodes.shiftpos[i] + plifeX[i][0], savedata.windowpos + plifeX[i][1], plifeX[i][2], 0, "x");
-            font_printf(videomodes.shiftpos[i] + plifeN[i][0], savedata.windowpos + plifeN[i][1], plifeN[i][2], 0, "%i", player[i].lives);
+            font_printf(videomodes.shiftpos[i] + plifeN[i][0], savedata.windowpos + plifeN[i][1], plifeN[i][2], 0, "%i", OBOR_LIVES_SHOWN(player[i].lives));
 
             if(rush[0] && obor_has_rush_combo(&player[i].ent->rush) && _time <= player[i].ent->rush.time)
             {
@@ -23829,21 +23890,21 @@ void predrawstatus()
             }
             }
         }
-        else if(player[i].credits || credits || (!player[i].hasplayed && noshare))
+        else if(player[i].credits || credits || (!player[i].hasplayed && noshare && obor_arcade_can_join(i)))
         {
             if(player[i].credits && ((_time / (GAME_SPEED * 2)) & 1))
             {
-                font_printf(videomodes.shiftpos[i] + pnameJ[i][4], savedata.windowpos + pnameJ[i][5], pnameJ[i][6], 0, Tr("Credit %i"), player[i].credits);
+                font_printf(videomodes.shiftpos[i] + pnameJ[i][4], savedata.windowpos + pnameJ[i][5], pnameJ[i][6], 0, OBOR_CREDIT_TEXT, player[i].credits);
             }
             else if(credits && ((_time / (GAME_SPEED * 2)) & 1))
             {
-                font_printf(videomodes.shiftpos[i] + pnameJ[i][4], savedata.windowpos + pnameJ[i][5], pnameJ[i][6], 0, Tr("Credit %i"), credits);
+                font_printf(videomodes.shiftpos[i] + pnameJ[i][4], savedata.windowpos + pnameJ[i][5], pnameJ[i][6], 0, OBOR_CREDIT_TEXT, credits);
             }
             else if(!player[i].hasplayed  && ((_time / (GAME_SPEED * 2)) & 1))
             {
                 int showcredits = (!noshare) ? credits : CONTINUES;
 
-                font_printf(videomodes.shiftpos[i] + pnameJ[i][4], savedata.windowpos + pnameJ[i][5], pnameJ[i][6], 0, Tr("Credit %i"), showcredits);
+                font_printf(videomodes.shiftpos[i] + pnameJ[i][4], savedata.windowpos + pnameJ[i][5], pnameJ[i][6], 0, OBOR_CREDIT_TEXT, showcredits);
             }
             else if(nojoin)
             {
@@ -23853,6 +23914,13 @@ void predrawstatus()
             {
                 font_printf(videomodes.shiftpos[i] + pnameJ[i][4], savedata.windowpos + pnameJ[i][5], pnameJ[i][6], 0, Tr("Press Start"));
             }
+        }
+        else if((obor_system_type || obor_allow_credits) && !obor_arcade_free())
+        {
+            /* AnyBOR: arcade machine, or coins allowed: a slot without a credit asks
+             * for coins, with the blink of the title's PRESS START. */
+            if((_time % GAME_SPEED) < (GAME_SPEED / 2))
+                font_printf(videomodes.shiftpos[i] + pnameJ[i][4], savedata.windowpos + pnameJ[i][5], pnameJ[i][6], 0, "%s", obor_arcade_insert(noshare ? i : 4));
         }
         else
         {
@@ -41680,14 +41748,14 @@ void player_die()
 				{
 					if (all_p_nocredits)
 					{
-						timeleft = COUNTER_SPEED / 2;
+						if(!obor_allow_credits) timeleft = COUNTER_SPEED / 2;
 					}					
 				}
 				else
 				{
 					if (credits < 1)
 					{
-						timeleft = COUNTER_SPEED / 2;
+						if(!obor_allow_credits) timeleft = COUNTER_SPEED / 2;
 					}
 				}
             }
@@ -48405,6 +48473,298 @@ void free_input_recorder()
     }
 }
 
+/* AnyBOR: Infinite Lives chosen in the core options keeps every joined
+ * player at 9 lives, so extra lives never raise the count. */
+static void obor_lives_limit(void)
+{
+	int p;
+	if(obor_lives_option >= 0)
+		return;
+	for(p = 0; p < (int)(sizeof(player) / sizeof(player[0])); p++)
+		if(player[p].lives > 0 && player[p].name[0])
+			player[p].lives = 9;
+}
+
+/* AnyBOR: System Type. With obor_system_type 0 (Default) every function below
+ * leaves the game as its original build runs it. Any other value is the arcade
+ * machine: the title asks for a coin, Start leads to the set menu or straight
+ * into the chosen set, and a finished game returns to the title. Credits are the
+ * machine's: with shared credits they are the game's credits pool itself, kept
+ * from one game to the next; with noshare each player's credits wait in
+ * obor_arcade_coins until that player joins, and what a player leaves unused
+ * returns there when the game ends. The game's own per-set credits value is not
+ * used. */
+static int obor_arcade_coins[4];
+/* Coins towards the next credit while a credit costs more than one coin: [4]
+ * for the shared pool, [p] for player p's with noshare. They stay from one game
+ * to the next until they complete a credit. */
+static int obor_arcade_partial[5];
+static int obor_arcade_granted;
+static int obor_arcade_playing;
+static int obor_arcade_reselect;
+
+static int obor_arcade_free(void)
+{
+    return obor_credits_option < 0;
+}
+
+/* Credits of a player who joins for the first time with noshare. */
+static int obor_arcade_first_credits(int p)
+{
+    int n;
+    if(!obor_system_type)
+        return CONTINUES;
+    n = obor_arcade_coins[p] + (player[p].credits > 0 ? player[p].credits : 0);
+    obor_arcade_coins[p] = 0;
+    return n < 1 && obor_arcade_free() ? 1 : n;
+}
+
+/* Whether a player who has not played yet may join with noshare. */
+static int obor_arcade_can_join(int p)
+{
+    return !obor_system_type || obor_arcade_free() || obor_arcade_coins[p] > 0;
+}
+
+/* After levels.txt is read: the set names for the core options and, in the
+ * arcade machine, the credits already inserted at power-on (Credits 1-9;
+ * Default inserts none). */
+static void obor_arcade_boot(void)
+{
+    const char *names[125];
+    int i, n;
+    for(i = 0; i < num_difficulties && i < 125; i++)
+        names[i] = levelsets[i].name ? Tr(levelsets[i].name) : "";
+    obor_report_sets(i, names);
+    if(!obor_system_type)
+        return;
+    /* Coin Slots: Shared or Individual replace the game's noshare. */
+    if(obor_coin_slots)
+        noshare = obor_coin_slots == 2;
+    n = obor_credits_option > 0 ? obor_credits_option : obor_arcade_free();
+    for(i = 0; i < 4; i++)
+        obor_arcade_coins[i] = noshare ? n : 0;
+    for(i = 0; i < 5; i++)
+        obor_arcade_partial[i] = 0;
+    credits = noshare ? 0 : n;
+}
+
+/* The machine's credits: the shared pool, or with noshare every player's
+ * credits together. */
+static int obor_arcade_credits(void)
+{
+    int p, n = noshare ? 0 : credits;
+    for(p = 0; noshare && p < 4; p++)
+        n += obor_arcade_coins[p];
+    return n;
+}
+
+/* A coin into a pool (4 = the shared pool, otherwise player p's): the credits
+ * it adds at the Coins Per Credit price. The game console adds one. */
+static int obor_arcade_coin(int pool)
+{
+    if(!obor_system_type || obor_coins_per_credit == 0 || obor_coins_per_credit == 1)
+        return 1;
+    if(obor_coins_per_credit < 0)
+        return -obor_coins_per_credit;
+    if(++obor_arcade_partial[pool] < obor_coins_per_credit)
+        return 0;
+    obor_arcade_partial[pool] = 0;
+    return 1;
+}
+
+/* The INSERT text of a pool without a credit (4 = the shared pool, p = player
+ * p's, -1 = the machine, which with noshare is the player closest to a credit):
+ * INSERT COIN, or with a price of two coins or more the coins still missing for
+ * the next credit, INSERT 1 COIN or INSERT N COINS. */
+static const char *obor_arcade_insert(int pool)
+{
+    static char text[64];
+    int p, n = obor_arcade_partial[noshare ? (pool < 0 ? 0 : pool) : 4];
+    if(!obor_system_type || obor_coins_per_credit < 2)
+        return Tr("INSERT COIN");
+    for(p = 1; noshare && pool < 0 && p < 4; p++)
+        if(obor_arcade_partial[p] > n)
+            n = obor_arcade_partial[p];
+    n = obor_coins_per_credit - n;
+    if(n == 1)
+        return Tr("INSERT 1 COIN");
+    snprintf(text, sizeof(text), Tr("INSERT %i COINS"), n);
+    return text;
+}
+
+/* The arcade text of the title: the INSERT text in the PRESS START slot while
+ * the machine has no credits; PRESS START one line above it once Start can
+ * begin a game. */
+static const char *obor_arcade_title(void)
+{
+    if(obor_arcade_free() || obor_arcade_credits() > 0)
+        return Tr("PRESS START");
+    return obor_arcade_insert(-1);
+}
+
+/* The title line one line below the PRESS START slot, drawn without the blink:
+ * FREE PLAY, CREDIT 1 or CREDITS N; NULL while the machine has no credits. */
+static const char *obor_arcade_credit_line(void)
+{
+    static char text[64];
+    int n = obor_arcade_credits();
+    if(obor_arcade_free())
+        return Tr("FREE PLAY");
+    if(n < 1)
+        return NULL;
+    snprintf(text, sizeof(text), n == 1 ? Tr("CREDIT %i") : Tr("CREDITS %i"), n);
+    return text;
+}
+
+/* Start on the title: every player who presses Start with a credit joins. */
+static int obor_arcade_start(int *players)
+{
+    int p, left = noshare ? 0 : credits;
+    obor_arcade_granted = 0;
+    for(p = 0; p < 4; p++)
+    {
+        players[p] = 0;
+        if(!(player[p].newkeys & FLAG_START))
+            continue;
+        if(obor_arcade_free() || (noshare ? obor_arcade_coins[p] > 0 : left-- > 0))
+            players[p] = obor_arcade_granted = 1;
+    }
+    return obor_arcade_granted;
+}
+
+/* The set the arcade machine starts in, or -1 for the set menu. */
+static int obor_arcade_set(void)
+{
+    return obor_system_type > 0 && obor_system_type <= num_difficulties ? obor_system_type - 1 : -1;
+}
+
+/* A selection: the first of a game, or a later one in the same game (a
+ * select screen or skipselect in the set's level order), which charges nobody
+ * already playing. A player who joins there still uses a credit. */
+static void obor_arcade_select(void)
+{
+    obor_arcade_reselect = obor_system_type && obor_arcade_playing;
+    obor_arcade_playing = obor_system_type != 0;
+}
+
+/* Around the engine's reset of the players at a later selection: noshare
+ * players keep the credits they hold. */
+static void obor_arcade_keep(int save)
+{
+    static int kept[4];
+    int p;
+    if(!obor_arcade_reselect || !noshare)
+        return;
+    for(p = 0; p < 4; p++)
+    {
+        if(save)
+            kept[p] = player[p].credits;
+        else
+            player[p].credits = kept[p];
+    }
+}
+
+/* End of a game: unused noshare credits return to the machine. */
+static void obor_arcade_finish(void)
+{
+    int p;
+    obor_arcade_playing = 0;
+    obor_arcade_reselect = 0;
+    if(!obor_system_type || !noshare)
+        return;
+    for(p = 0; p < 4; p++)
+    {
+        if(player[p].credits > 0)
+            obor_arcade_coins[p] += player[p].credits;
+        if(obor_arcade_coins[p] > 99)
+            obor_arcade_coins[p] = 99;
+        player[p].credits = 0;
+        player[p].hasplayed = 0;
+    }
+}
+
+/* AnyBOR: while a level is played, the core's credit button adds one credit to
+ * the shared pool, or to its own player's pool when the game uses noshare. */
+/* AnyBOR: while coins are accepted and every player is out, a coin restarts
+ * the engine's countdown at its starting value, and a press of attack, jump,
+ * special or Start skips the rest of its current unit. Nothing is skipped
+ * while a player joins, or when a player presses Start with a credit for them,
+ * so joining and continuing work as in the engine. Everything comes from the
+ * engine's own state, which a save state holds: a level without any player
+ * entity is the engine's countdown, and the last player's death starts it at
+ * 10 units whenever coins are accepted (its half-unit start needs coins
+ * refused; an Arcade Machine System Type accepts them). */
+static void obor_out_countdown_input(int coin)
+{
+    int p;
+    if(!obor_allow_credits || level == NULL || player[0].ent || player[1].ent || player[2].ent ||
+       player[3].ent)
+        return;
+    if(coin)
+    {
+        timeleft = 10 * COUNTER_SPEED;
+        return;
+    }
+    for(p = 0; p < 4; p++)
+    {
+        if(player[p].joining)
+            return;
+        if((player[p].newkeys & FLAG_START) &&
+           (player[p].credits || credits || (!player[p].hasplayed && noshare && obor_arcade_can_join(p))))
+            return;
+    }
+    for(p = 0; p < 4; p++)
+    {
+        if(player[p].newkeys & (FLAG_ATTACK | FLAG_ATTACK2 | FLAG_ATTACK3 | FLAG_ATTACK4 | FLAG_JUMP |
+                                FLAG_SPECIAL | FLAG_START))
+        {
+            if(timeleft > 0)
+                timeleft = (timeleft - 1) / COUNTER_SPEED * COUNTER_SPEED;
+            return;
+        }
+    }
+}
+
+static void obor_credit_insert(void)
+{
+    int p;
+    if(level == NULL && !obor_system_type)
+        return;
+    for(p = 0; p < 4; p++)
+    {
+        if(!obor_credit_take(p))
+            continue;
+        if(!noshare)
+        {
+            if(credits >= 99)
+                continue;
+            credits += obor_arcade_coin(4);
+            if(credits > 99)
+                credits = 99;
+        }
+        else if(obor_system_type && !player[p].hasplayed)
+        {
+            if(obor_arcade_coins[p] >= 99)
+                continue;
+            obor_arcade_coins[p] += obor_arcade_coin(p);
+            if(obor_arcade_coins[p] > 99)
+                obor_arcade_coins[p] = 99;
+        }
+        else
+        {
+            if(player[p].credits >= 99)
+                continue;
+            player[p].credits += obor_arcade_coin(p);
+            if(player[p].credits > 99)
+                player[p].credits = 99;
+        }
+        obor_out_countdown_input(1);
+        if(global_sample_list.one_up >= 0)
+            sound_play_sample(global_sample_list.one_up, 0, savedata.effectvol, savedata.effectvol, 100);
+    }
+    obor_out_countdown_input(0);
+}
+
 void update(int ingame, int usevwait)
 {
     int i = 0;
@@ -48414,6 +48774,11 @@ void update(int ingame, int usevwait)
     if(playrecstatus->status == A_REC_PLAY && !_pause && level) if ( !playRecordedInputs() ) stopRecordInputs();
     inputrefresh(playrecstatus->status);
     if(playrecstatus->status == A_REC_REC && !_pause && level) if ( !recordInputs() ) stopRecordInputs();
+
+    obor_cheat_apply();
+    obor_lives_limit();
+    if((ingame == 1 || obor_system_type) && playrecstatus->status != A_REC_PLAY)
+        obor_credit_insert();
 
     if ((!_pause && ingame == 1) || alwaysupdate)
     {
@@ -48569,7 +48934,8 @@ void update(int ingame, int usevwait)
              (player[2].ent && (player[2].newkeys & FLAG_START)) ||
              (player[3].ent && (player[3].newkeys & FLAG_START)))
       )*/
-    if(ingame == 1 && !_pause && !nopause && p_keys)
+    /* AnyBOR: an arcade machine has no pause: Start during play stays with the game. */
+    if(ingame == 1 && !_pause && !nopause && !obor_system_type && p_keys)
     {
         if ( !(goto_mainmenu_flag&1) )
         {
@@ -50200,7 +50566,10 @@ int selectplayer(int *players, char *filename, int useSavedGame)
 	}
 
 	// Reset memory for player array.
+	obor_arcade_select();
+	obor_arcade_keep(1);
 	memset(player, 0, sizeof(*player) * MAX_PLAYERS);
+	obor_arcade_keep(0);
 
 	// Load game selected and a save game available?
 	if (useSavedGame && save)
@@ -50300,7 +50669,7 @@ int selectplayer(int *players, char *filename, int useSavedGame)
 			defaultselect = 1; // normal select or skipselect/noselect? 1 == normal select
 		}
 
-		if (!noshare)
+		if (!noshare && !obor_system_type)
 		{
 			credits = CONTINUES;
 		}
@@ -50308,7 +50677,7 @@ int selectplayer(int *players, char *filename, int useSavedGame)
 		{
 			if (players[i])
 			{
-				player[i].credits = CONTINUES;
+				player[i].credits = obor_arcade_first_credits(i);
 			}
 		}
 
@@ -50325,7 +50694,7 @@ int selectplayer(int *players, char *filename, int useSavedGame)
 				if (defaultselect)
 				{
 					player[i].lives = PLAYER_LIVES;
-					if (!(global_config.cheats & CHEAT_OPTIONS_CREDITS_ACTIVE))
+					if (!(global_config.cheats & CHEAT_OPTIONS_CREDITS_ACTIVE) && !obor_arcade_reselect)
 					{
 						if (noshare)
 						{
@@ -50353,7 +50722,7 @@ int selectplayer(int *players, char *filename, int useSavedGame)
 
 		if (!saved_select_screen)
 		{
-			if (unlockbg && bonus)
+			if (unlockbg && obor_bonus())
 			{
 				// New alternative background path for PSP
 				if (custBkgrds != NULL)
@@ -50397,7 +50766,7 @@ int selectplayer(int *players, char *filename, int useSavedGame)
 			if (defaultselect)
 			{
 				player[i].lives = PLAYER_LIVES;
-				if (!(global_config.cheats & CHEAT_OPTIONS_CREDITS_ACTIVE))
+				if (!(global_config.cheats & CHEAT_OPTIONS_CREDITS_ACTIVE) && !obor_arcade_reselect)
 				{
 					if (noshare)
 					{
@@ -50525,7 +50894,7 @@ int selectplayer(int *players, char *filename, int useSavedGame)
 					}
 				}
 				else if (!player[i].hasplayed
-					&& (noshare || credits > 0)
+					&& (noshare ? obor_arcade_can_join(i) : credits > 0)
 					&& (player[i].newkeys & FLAG_ANYBUTTON))
 				{
 
@@ -50536,7 +50905,7 @@ int selectplayer(int *players, char *filename, int useSavedGame)
 					// Noshare means each player has their own credit pool.
 					if (noshare)
 					{
-						player[i].credits = CONTINUES;
+						player[i].credits = obor_arcade_first_credits(i);
 					}
 
 					// Credits cheat = infinite credits. If that's not enabled,
@@ -50714,6 +51083,12 @@ void playgame(int *players,  unsigned which_set, int useSavedGame)
     {
         CONTINUES = 5; // default
     }
+    if(obor_lives_option > 0)
+        PLAYER_LIVES = obor_lives_option;
+    else if(obor_lives_option < 0)
+        PLAYER_LIVES = 9;
+    if(obor_credits_option > 0)
+        CONTINUES = obor_credits_option;
     if(fade == 0)
     {
         fade = 24; // default
@@ -50913,6 +51288,7 @@ void playgame(int *players,  unsigned which_set, int useSavedGame)
     }
 
 endgame:
+    obor_arcade_finish();
     // clear global script variant list
     branch_name[0] = 0;
     sound_close_music();
@@ -50952,7 +51328,7 @@ int menu_difficulty()
                     // It will get the "set" name in the "levels.txt" file and translate it
                     // You need to add a new "msgid/msgstr" instance in your "translation.txt" file and put
                     // the same names as used by all level sets
-                    if(bonus >= levelsets[i].ifcomplete)
+                    if(obor_bonus() >= levelsets[i].ifcomplete)
                     {
                         _menutextm((selector == i), j, 0, "%s", Tr(levelsets[i].name));
                     }
@@ -50995,7 +51371,7 @@ int menu_difficulty()
             {
                 quit = 1;
             }
-            else if(bonus >= levelsets[selector].ifcomplete)
+            else if(obor_bonus() >= levelsets[selector].ifcomplete)
             {
                 saveslot = selector;
                 strncpy(savelevel[saveslot].dName, levelsets[saveslot].name, MAX_NAME_LEN - 1);
@@ -51046,7 +51422,7 @@ int menu_difficulty()
             {
                 quit = 1;
             }
-            else if(bonus >= levelsets[selector].ifcomplete)
+            else if(obor_bonus() >= levelsets[selector].ifcomplete)
             {
                 saveslot = selector;
                 strncpy(savelevel[saveslot].dName, levelsets[saveslot].name, MAX_NAME_LEN - 1);
@@ -51223,6 +51599,19 @@ int choose_mode(int *players)
 
     screen_status |= IN_SCREEN_GAME_START_MENU;
     bothnewkeys = 0;
+
+    if(obor_system_type)
+    {
+        /* AnyBOR: arcade machine: New Game at once, in the chosen set or through
+         * the set menu, and the title again when it ends. */
+        status = obor_arcade_set();
+        if(status < 0)
+            status = menu_difficulty();
+        if(status != -1)
+            playgame(players, status, 0);
+        relback = 1;
+        quit = 1;
+    }
 
     while(!quit)
     {
@@ -53335,8 +53724,12 @@ void menu_options_video()
         }
 #endif
 
+#if DC || GP2X || VITA || (defined(LIBRETRO) && !(OPENDINGUX || WII || SDL || PSP || DOS || DINGOO || DC || GP2X || VITA))
 #if DC || GP2X || VITA
         _menutextm((selector == 3), 6, 0, Tr("Back"));
+#else
+        _menutextm((selector == 3), (obor_profile_build >= 7416 ? 9 : 8), 0, Tr("Back"));
+#endif
         if(selector < 0)
         {
             selector = 3;
@@ -53763,6 +54156,7 @@ void openborMain(int argc, char **argv)
     video_set_color_correction(savedata.gamma, savedata.brightness);
 #endif
     startup();
+    obor_arcade_boot();
 	bothnewkeys = 0;
 
     if(skiptoset < 0)
@@ -53840,9 +54234,13 @@ void openborMain(int argc, char **argv)
         {
             if((_time % GAME_SPEED) < (GAME_SPEED / 2))
             {
-                _menutextm(0, 0, 0, Tr("PRESS START"));
+                _menutextm(0, obor_system_type && obor_arcade_credit_line() ? -1 : 0, 0, obor_system_type ? "%s" : Tr("PRESS START"), obor_system_type ? obor_arcade_title() : "");
             }
-            if(bothnewkeys & (FLAG_ANYBUTTON))
+            if(obor_system_type && obor_arcade_credit_line())
+            {
+                _menutextm(0, 1, 0, "%s", obor_arcade_credit_line());
+            }
+            if(obor_system_type ? obor_arcade_start(players) : (bothnewkeys & (FLAG_ANYBUTTON)))
             {
                 started = 1;
                 relback = 1;
@@ -53852,6 +54250,16 @@ void openborMain(int argc, char **argv)
         {
             loadGameFile();
             playgame(players, useSet >= 0 ? useSet : skiptoset, useSave);
+        }
+        else if(obor_system_type)
+        {
+            /* AnyBOR: arcade machine: Start leads to the game, never to the main menu. */
+            if(obor_arcade_granted)
+                choose_mode(players);
+            obor_arcade_granted = 0;
+            started = 0;
+            relback = 1;
+            introtime = _time + GAME_SPEED * 20;
         }
         else
         {

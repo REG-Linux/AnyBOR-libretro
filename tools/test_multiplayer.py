@@ -100,7 +100,64 @@ def remap(vectors, rows):
     return result
 
 
-def check_inputs(text, expected):
+NONE_KEY = 601 + 64 * 99
+ROW_KEYS = 12  # bindable rows: the eleven buttons and the screenshot key
+
+
+def default_row(player):
+    return [100 + player * 32 + key for key in list(range(11)) + [12]]
+
+
+def find_rows(data):
+    """Locate each player's key row in a settings record written by the engine."""
+    first = struct.pack('<%di' % ROW_KEYS, *default_row(0))
+    base = data.find(first)
+    assert base >= 0 and data.find(first, base + 1) < 0, 'Player 1 default row not found'
+    second = struct.pack('<%di' % ROW_KEYS, *default_row(1))
+    gap = data.find(second, base + 1) - base
+    assert 0 < gap < 256, 'Player 2 default row not found beside player 1'
+    return [base + p * gap for p in range(4)]
+
+
+def read_row(data, offset):
+    return list(struct.unpack_from('<%di' % ROW_KEYS, data, offset))
+
+
+def check_saved_rows(run, engine, system, config):
+    """Players 2-4 own their defaults in the settings record; saved rows stay as stored."""
+    data = config.read_bytes()
+    offsets = find_rows(data)
+    for player in range(1, 4):
+        assert read_row(data, offsets[player]) == default_row(player), (engine, player)
+    # A saved row with no binding stays empty, as in the original engine:
+    # players 2-4 cannot join and their buttons never reach the game.
+    rows = [default_row(0)] + [[NONE_KEY] * ROW_KEYS for _ in range(3)]
+    empty = bytearray(data)
+    for player in range(1, 4):
+        struct.pack_into('<%di' % ROW_KEYS, empty, offsets[player], *rows[player])
+    config.write_bytes(bytes(empty))
+    run(engine, 'empty saved rows kept', system, remap(schedule()[1], rows), (1, 0, 0, 0))
+    kept = config.read_bytes()
+    for player in range(1, 4):
+        assert read_row(kept, offsets[player]) == rows[player], (engine, player, 'empty row changed')
+    # A partly bound row stays as saved: player 3 keeps only start and an
+    # attack on the jump button.
+    rows = [default_row(p) for p in range(4)]
+    custom = [NONE_KEY] * ROW_KEYS
+    custom[10] = default_row(2)[10]
+    custom[4] = default_row(2)[8]
+    rows[2] = custom
+    partial = bytearray(data)
+    struct.pack_into('<%di' % ROW_KEYS, partial, offsets[2], *custom)
+    config.write_bytes(bytes(partial))
+    run(engine, 'partially bound row kept', system, remap(schedule()[1], rows))
+    kept = config.read_bytes()
+    assert read_row(kept, offsets[2]) == custom, (engine, 'partial row changed')
+    for player in (1, 3):
+        assert read_row(kept, offsets[player]) == default_row(player), (engine, player)
+
+
+def check_inputs(text, expected, joined=(1, 1, 1, 1)):
     if 'exception' in text.lower() or 'Script compile error' in text:
         raise AssertionError('Diagnostic game script failed: ' + text[-2000:])
     rows = [tuple(map(int, r)) for r in re.findall(r'PAD (\d+) (\d+) (\d+) (\d+) (\d+)', text)]
@@ -116,7 +173,7 @@ def check_inputs(text, expected):
     assert start is not None, 'Four-player synchronization vector never reached the game'
     actual, previous = [], (0, 0, 0, 0)
     for held, pressed, released, active in snapshots[start:]:
-        assert active == (1, 1, 1, 1), ('Four players did not join/stay in the game', active)
+        assert active == joined, ('Players did not join/stay in the game as expected', active, joined)
         assert pressed == tuple(h & ~p for h, p in zip(held, previous)), ('press edge', held, pressed, previous)
         assert released == tuple(p & ~h for h, p in zip(held, previous)), ('release edge', held, released, previous)
         if not actual or actual[-1] != held:
@@ -150,7 +207,7 @@ def main():
         def target(path):
             return 'Z:' + str(path).replace('/', '\\') if args.windows else str(path)
 
-        def run(engine, label, system, expected=vectors):
+        def run(engine, label, system, expected=vectors, joined=(1, 1, 1, 1)):
             system.mkdir(exist_ok=True)
             env = {k: v for k, v in os.environ.items() if not k.startswith('OBOR_')}
             env['OBOR_ENGINE'] = engine
@@ -169,15 +226,23 @@ def main():
             assert 'frames=%d' % frames in output and 'cwd_restored=1' in output, output
             logs = system / 'saves/AnyBOR' / game / engine / 'Logs'
             text = '\n'.join(p.read_text(errors='replace') for p in logs.glob('*Log.txt'))
-            check_inputs(text, expected)
-            print('PASS ' + engine + ' ' + label + ': four players, ordered buttons/sticks and press/release edges', flush=True)
+            check_inputs(text, expected, joined)
+            print('PASS ' + engine + ' ' + label + ': %d joined players, ordered buttons/sticks and press/release edges'
+                  % sum(joined), flush=True)
             return system / 'saves/AnyBOR' / game / engine / 'Saves' / (game + '.cfg')
 
         pin = release.read_json(release.ROOT / 'src/pin.json')
-        # The 8028 engine runs four independent pads only through its controller
-        # branch profile; its master profiles keep upstream's gamepad toggle.
+        # The 8028 engine runs four independent pads through its controller
+        # branch profile; its master profiles keep upstream's gamepad toggle
+        # and bind each pad's own default row in the settings record, as do
+        # all profiles of the 7142 and 7533 engines. Each of those profiles
+        # checks its saved rows, unless it keeps per-device mappings instead.
         ncc = [p for p in pin['profiles'] if 'ncc_8023' in p.get('features', [])]
-        engines = [e['build'] for e in pin['engines'] if e['build'] not in {p['engine'] for p in ncc}] + [
+        ncc_engines = {p['engine'] for p in ncc}
+        keyed_engines = ncc_engines | {'7142', '7533'}
+        keyed = [p['build'] for p in pin['profiles']
+                 if p['engine'] in keyed_engines and p not in ncc]
+        engines = [e['build'] for e in pin['engines'] if e['build'] not in keyed_engines] + keyed + [
             p['build'] for p in ncc]
         for engine in args.engine or engines:
             system = work / engine
@@ -198,6 +263,11 @@ def main():
                 controls.write_bytes(custom[:-1])
                 run(engine, 'truncated controls reset to defaults', system)
                 continue
+            if engine in keyed:
+                if config.with_suffix('.controls').exists():
+                    print('NOTE ' + engine + ': per-device mappings; no key rows in the settings record', flush=True)
+                else:
+                    check_saved_rows(run, engine, system, config)
     print('Four-player runtime regressions: OK', flush=True)
 
 

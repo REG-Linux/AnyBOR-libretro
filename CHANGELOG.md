@@ -1,5 +1,223 @@
 # Changelog
 
+## 0.3.62
+
+- Opening a row of the key setup menu discards the pending key in the v3.0
+  profiles from 3020-dev to 4129, as the desktop builds of those versions did,
+  so the button that opened the row is no longer bound to it at once.
+
+## 0.3.61
+
+- In the engine's own key setup menu, a button pressed while a row waits for a
+  key binds to that row and stays bound, in every profile that edits each
+  player's key row. The menu and the key scan now read the same press, so the
+  press no longer acts a second time on the menu: it does not clear the row
+  again, move the cursor or, with the escape button, leave the menu and discard
+  the changes. Escape while a row waits cancels only that row, as in the
+  original engines.
+
+## 0.3.60
+
+- Settings saved by the engine keep each player's key row as stored, even when
+  it has no binding, in the v3.0 6997-dev, 7039-dev, 7086-dev, 7091-dev,
+  7123-dev, v4.0 7142-alpha, v3.0 7420-dev, v4.0 7530, 7533, 7555, 7556,
+  7612-dev and 7735 profiles, as in the original engine. Players 2-4 receive
+  their own default RetroPad bindings when no settings are saved.
+
+## 0.3.59
+
+- State in the README that DIP switch settings are supported and that
+  compatible games can run as a game console, the default, or as a
+  coin-operated arcade machine.
+
+## 0.3.58
+
+- Settings saved by the engine keep each player's key row as stored, even when
+  it has no binding, in the v4.0 8020-dev, 8023-dev, 8025-dev, 8028-dev and
+  8028-fab profiles, as in the original engine. Players 2-4 receive their own
+  default RetroPad bindings when no settings are saved.
+
+## 0.3.57
+
+- While coins are accepted (an Arcade Machine System Type, or Allow Inserting
+  Coins On) and every player is out, a coin restarts the engine's countdown
+  before the end of the game from its full value, and a press of attack, jump,
+  special or Start skips the rest of its current unit. Start from a player
+  with a credit available still joins or continues. The game console without
+  coins is unchanged.
+
+## 0.3.56
+
+- Rename the Default value of Lives, Credits, Health, Energy and Coin Slots to
+  Game-Defined, which is also the stored value; a stored `Default` is no longer
+  recognised and selects Game-Defined, the default. System Type keeps Default
+  (Game Console) and Coins Per Credit keeps 1 as its default.
+
+## 0.3.55
+
+- Add Coin Slots (`anybor_coin_slots`) to the DIP Switches category, after
+  Coins Per Credit and shown only with an Arcade Machine System Type. Default
+  follows the game's `noshare`; Shared gives all players one coin slot and one
+  credit pool; Individual gives each player their own coin slot, credit pool
+  and count of coins towards a credit. The title, Coins Per Credit and the
+  in-game insert text follow the chosen pools.
+
+## 0.3.54
+
+- With an Arcade Machine System Type, or with Allow Inserting Coins On, a
+  player who is not playing and has no credit available sees a blinking INSERT
+  COIN during play where the engine shows GAME OVER, in the same font and
+  position; on an Arcade Machine, a credit that costs 2 to 9 coins shows INSERT
+  N COINS or INSERT 1 COIN instead. The engine's Press Start prompt returns once
+  a credit exists and stays with Coins Per Credit 0 (Free Play).
+
+## 0.3.53
+
+- Add Coins Per Credit (`anybor_coins_per_credit`) to the DIP Switches
+  category, after System Type and shown only with an Arcade Machine System
+  Type: 1/4 and 1/2 give four or two credits for each coin, 0 (Free Play) lets
+  Start alone begin a game with FREE PLAY on the title, 1 (the default) gives
+  one credit per coin, and 2 to 9 need that many coins for each credit. Until
+  a credit is complete the title shows INSERT N COINS or INSERT 1 COIN with the
+  coins still missing; those coins are kept until they complete a credit, also
+  between games, and with `noshare` each player counts their own. An Arcade
+  Machine hides the Credits option and ignores it: the machine starts with no
+  credits, and free play comes only from Coins Per Credit 0.
+
+## 0.3.52
+
+- With an Arcade Machine System Type, the title with credits inserted shows
+  PRESS START one line above the row of INSERT COIN and CREDIT 1, or CREDITS N
+  for more than one credit, one line below it, instead of alternating PRESS
+  START and CREDIT N on that row. PRESS START keeps the engine's blink and the
+  credit line stays on screen. With Credits Infinite (Free Play) the lower line
+  reads FREE PLAY. Without credits the title still shows INSERT COIN on the
+  engine's PRESS START row.
+
+## 0.3.51
+
+- Keep the core options in their Video, Input, System, DIP Switches and
+  Development categories after content is loaded. When the frontend read the
+  running core's information again, the options declared with the game's
+  "Arcade Machine: <mode>" values became one flat list without categories.
+  The visibility rules are unchanged.
+
+## 0.3.50
+
+- Fix a crash in every engine and profile when an entity changes model (for
+  example by picking up or dropping a weapon) and the destination model's
+  animation table has to grow: other entities using that model, and models
+  that share the table through `subclass`, kept the address of the released
+  table. A grown table now moves to new storage, and every model and entity
+  that uses it follows it before the old table is released.
+- This change is based on zanac's contribution in
+  [pull request 18](https://github.com/retrodiv/AnyBOR-libretro/pull/18).
+
+## 0.3.48
+
+- Add System Type (`anybor_system_type`) as the first DIP Switches option.
+  Default (Game Console) changes nothing. Arcade Machine runs the game as a
+  coin-operated machine in every engine profile: the title shows INSERT COIN,
+  or FREE PLAY with Credits Infinite (Free Play); each inserted coin adds
+  one credit on every screen; Start with a credit leads to the game's mode menu,
+  without the main menu or the options; Start during play does not pause the
+  game, while a player who is not playing still joins or continues with Start;
+  and a finished game returns to the title. Credits Default starts the
+  machine with no credits, 1 to 9 with that many inserted. Once the game is loaded, one "Arcade Machine: <mode>" value
+  per mode of the game starts that mode directly. Arcade Machine hides Unlock
+  All Secrets and Allow Inserting Coins and treats both as On. The DIP
+  Switches category reads "Machine type, secrets, credits, lives, health and
+  energy settings."
+- Rename Allow Inserting Credits to Allow Inserting Coins, with the key
+  `anybor_allow_inserting_coins` (was `anybor_allow_inserting_credits`); the
+  Select action in the controls list to Insert Coin; and the `credit` name of
+  `[controls]` and `[labels]` in `.anybor` descriptors to `coin`. Each coin
+  adds one credit. The Credits option keeps its name and key.
+
+## 0.3.47
+
+- Show Back in the in-game Video Options menu of every engine and profile, on
+  the line where that build's desktop original draws it. Brightness, Gamma and
+  Window Offset keep their lines; the desktop rows that do nothing in a core
+  (display mode, backend, scale, filters, frame limit, fullscreen type) are
+  not drawn and the selector skips them. Selecting Back returns to the options
+  menu.
+
+## 0.3.46
+
+- Rename the Cheats option category to DIP Switches and list its options as
+  Unlock All Secrets, Allow Inserting Coins, Lives, Credits, Health and Energy.
+  Unlock All Modes is renamed Unlock All Secrets (`anybor_unlock_all_secrets`);
+  it unlocks the game's secrets (locked modes, secret characters and
+  unlockable backgrounds) as if the game had been completed, in memory only.
+  The other option keys are unchanged.
+- Label the Infinite choice of Credits "Infinite (Free Play)"; the stored value
+  stays `Infinite`. With it, the player slots and the continue prompt draw
+  Free Play in place of the credits text, at the same position and in the same
+  font. Infinite credits turned on through the game's own cheat menu, or by the
+  content, keep the original "Credit N" text.
+- Infinite Lives chosen with the Lives option shows 9 lives. The count stays at
+  9 after a death and when extra lives are earned, and players who join or
+  continue start with 9. The game's own infinite lives cheat keeps its
+  original behaviour and display. Default changes nothing.
+
+## 0.3.45
+
+- Move Content Override Directives (`anybor_content_overrides`, On by default)
+  to the Development category, as its first option. It now governs the whole
+  override channel of `AnyBOR.ini` rules and `.anybor` descriptors, not only
+  the presentation directives: the engine profile, scoped presentation, declared
+  CRT mode, game resolution, controls and labels. Off ignores them and says so in
+  the log; payload selection, named input preparation and all validation
+  still apply. The engine, controls and labels are read at content load;
+  presentation follows the option during play. A manual engine option wins in
+  both states.
+
+## 0.3.44
+
+- Require a `Signed-off-by` line certifying the Developer Certificate of Origin
+  1.1 on every commit of a pull request, as described in CONTRIBUTING.md.
+
+## 0.3.43
+
+- Give players 2-4 their own default RetroPad bindings in the v4.0 8020-dev,
+  8023-dev, 8025-dev, 8028-dev and 8028-fab profiles, so a second, third or fourth
+  RetroPad can join. Saved settings in which a player has no binding at all
+  receive the defaults; a row with any binding is kept.
+- This change is based on zanac's contribution in
+  [pull request 17](https://github.com/retrodiv/AnyBOR-libretro/pull/17).
+- Map the RetroPad R2 button to the engine's screenshot key in every engine,
+  listed as "Screenshot" in the controls list. Scripts read it with
+  `playerkeys(player, 1, "screenshot")`. The new Screenshot Key Saves Images
+  option (`anybor_screenshot_files`, Off by default) lets the engine save its
+  usual image to the game's `ScreenShots` folder; Off saves none. Descriptor `[controls]` and `[labels]` accept `screenshot`.
+- Fix the RetroPad layout: L2 is Escape/menu, R2 the screenshot key, Select the
+  new Insert Credit action, and L3 and R3 the special-move macros, which
+  collect up to two sequences per character (option label "Special Move Macros
+  (L3/R3)"). Descriptor `[controls]` and `[labels]` accept `credit`.
+- Add the Cheats option category with Allow Inserting Credits
+  (`anybor_allow_inserting_credits`, Off by default, read at content load).
+  With On, each press of the credit button adds one credit (up to 99) while a
+  level is played, and the continue countdown keeps its full ten seconds when
+  no credits are left. Off leaves credits and the countdown exactly as the
+  game defines them.
+- Add the Cheats options Unlock All Modes, Lives, Credits, Health and Energy
+  (`anybor_unlock_all_modes`, `anybor_lives`, `anybor_credits`,
+  `anybor_health`, `anybor_energy`), all Default or Off, read at content load.
+  Unlock All Modes treats the game as completed in memory and never writes the
+  saved game. Lives and Credits replace each game mode's own number (1 to 9) or
+  turn on the engine's infinite cheat; Health and Energy turn on theirs. Energy
+  applies in the profiles whose engine has that cheat (v3.0 7391-dev and later). A
+  choice other than Default removes the matching entry from the game's own cheat
+  menu and sets that cheat's state itself; the menu keeps its layout and
+  selection for the entries that remain.
+- Keep the engine's log text in a bounded in-memory buffer (the most recent
+  512 KiB, reset at each content load). The load-failure message and Forward
+  Game Log read that buffer instead of the log file. The new File Logging
+  option (`anybor_file_logging`, On by default, read at content load)
+  decides whether `OpenBorLog.txt` and `ScriptLog.txt` are written, exactly as
+  before with On, flushed line by line; Off creates and writes neither file.
+
 ## 0.3.42
 
 - Fill the core loading bar in proportion to the work it measures. Extracting
