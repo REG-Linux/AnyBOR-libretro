@@ -182,6 +182,8 @@ FILE_WRAPS += --wrap=open64 --wrap=stat --wrap=stat64 --wrap=chmod
 endif
 ifeq ($(PLATFORM),linux)
 FILE_WRAPS += --wrap=fopen64 --wrap=read --wrap=fread
+# 32-bit musl redirects stat() to its time64 symbol
+FILE_WRAPS += --wrap=__stat_time64
 endif
 
 # NOTE (windows): mingw emits a COMDAT .rdata$.refptr.<sym> indirection
@@ -226,7 +228,7 @@ $(OBJDIR)/port/%.o: $(PORT_ROOT)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(PORT_LIBCO_OBJ): $(PORT_ROOT)/anybor_libco.c $(PORT_ROOT)/libco/libco.c $(PORT_ROOT)/anybor_libco_riscv64.inc
+$(PORT_LIBCO_OBJ): $(PORT_ROOT)/anybor_libco.c $(PORT_ROOT)/libco/libco.c $(PORT_ROOT)/anybor_libco_riscv64.inc $(PORT_ROOT)/anybor_libco_arm.inc
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 

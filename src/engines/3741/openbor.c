@@ -1822,8 +1822,13 @@ void copy_all_scripts(s_scripts* src, s_scripts* dest, int method)
 static LONG obor_profile_animation_identity(int animation_id, const s_anim *animation)
 {
     _Static_assert(sizeof(LONG) == sizeof(uint32_t), "historical animation scalar width");
+#if UINTPTR_MAX > UINT32_MAX
     _Static_assert((OBOR_ARENA_BASE_VA & UINT32_MAX) == 0, "animation arena base alignment");
     _Static_assert(OBOR_ARENA_MAX_SZ < INT32_MAX, "animation identity domain");
+#else
+    /* 32-bit: the whole arena pointer, as the original builds used */
+    _Static_assert(OBOR_ARENA_BASE_VA + OBOR_ARENA_MAX_SZ < INT32_MAX, "animation identity domain");
+#endif
     if(obor_profile_build < 3573) return (LONG)animation_id;
     if(obor_profile_build < 3603)
     {

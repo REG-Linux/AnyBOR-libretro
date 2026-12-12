@@ -29,6 +29,8 @@ BUILD_ROOT = Path(os.path.abspath(os.path.expanduser(
 JOBS = max(1, int(os.environ.get("NUMPROC", os.environ.get("JOBS", min(4, os.cpu_count() or 4)))))
 FIXED_ELF_IMAGE_BASE = "0x600000000000"
 FIXED_RISCV64_IMAGE_BASE = "0x3000000000"
+# 32-bit ARM: just below the 0x24000000 arena (src/glue/anybor_abi.h)
+FIXED_ARM_IMAGE_BASE = "0x20000000"
 FIXED_PE_IMAGE_BASE = "0x240f10000"
 # Switches a dependency's own build script may inject but current Apple linkers
 # refuse: the bundled Xiph releases predate Xcode 15 and still carry the
@@ -48,6 +50,8 @@ def fixed_elf_image_base(spec):
     base is out of reach and the module would load at a random address."""
     if spec.get("arch") in ("riscv64", "aarch64"):
         return FIXED_RISCV64_IMAGE_BASE
+    if spec.get("arch") == "arm":
+        return FIXED_ARM_IMAGE_BASE
     return FIXED_ELF_IMAGE_BASE
 
 
@@ -101,6 +105,9 @@ def external_flag_args(name, spec, *, isolated=False):
         result.append(value)
         at += 1
     if spec["plat"] == "linux": result.append("-U_FILE_OFFSET_BITS")
+    # 32-bit glibc would redirect stdio/stat to time64 names the engine
+    # wrappers miss; musl keeps fopen and redirects only stat (wrapped)
+    if spec.get("arch") == "arm" and not uses_musl(spec): result.append("-U_TIME_BITS")
     if isolated: result.append("-fno-lto")
     return result
 
@@ -112,13 +119,17 @@ def verify_external_file_abi(spec, outdir):
     outdir.mkdir(parents=True, exist_ok=True)
     source, obj = outdir / "probe.c", outdir / "probe.o"
     source.write_text("#include <stdio.h>\n#include <sys/types.h>\n#include <sys/stat.h>\n"
+        "#ifndef __arm__\n"
         "_Static_assert(sizeof(void*)==8 && sizeof(off_t)>=8, \"AnyBOR requires a native 64-bit file ABI\");\n"
+        "#endif\n"
         "int probe(const char *p,struct stat *s){FILE *f=fopen(p,\"rb\");int r=stat(p,s);if(f)fclose(f);return r;}\n")
     flags = ["-O2", "-fPIC", *arch_flags(spec), *native_io_flags(spec),
              *external_flag_args("CFLAGS",spec,isolated=True),
              *external_flag_args("CPPFLAGS",spec,isolated=True)]
     run([spec["cc"], *flags, "-c", source, "-o", obj])
     _, undefined = symbol_sets(obj, spec.get("nm", "nm"))
+    if spec.get("arch") == "arm" and "__stat_time64" in undefined:
+        undefined = (undefined - {"__stat_time64"}) | {"stat"}  # musl time64, wrapped
     if not {"fopen", "stat"} <= undefined or {"fopen64", "open64", "stat64"} & undefined:
         raise RuntimeError("Compiler-selected file ABI bypasses native engine wrappers; check forced headers and external flags")
     (outdir / "receipt.json").write_text(json.dumps(dict(policy=EXTERNAL_FLAG_POLICY,
@@ -257,6 +268,18 @@ TARGETS = {
         "static_pngz": True,
         "dep_builds": ["zlib", "libpng", "libogg", "libvorbis", "libvpx"],
         "configure_host": "riscv64-linux-gnu",
+    },
+    "linux-armhf": {
+        "cc": "arm-linux-gnueabihf-gcc",
+        "cxx": "arm-linux-gnueabihf-g++",
+        "strip": "arm-linux-gnueabihf-strip",
+        "plat": "linux",
+        "arch": "arm",
+        "ext": ".so",
+        "glue_link": ["-shared", "-fPIC"],
+        "static_pngz": True,
+        "dep_builds": ["zlib", "libpng", "libogg", "libvorbis", "libvpx"],
+        "configure_host": "arm-linux-gnueabihf",
     },
     "android-arm64": {
         "cc": NDK_BIN + "aarch64-linux-android24-clang",
@@ -475,7 +498,8 @@ def build_dep(target, name, fingerprint):
             # floor already supplied by arch_flags (unlike older targets).
             vpx_target = spec["arch"] + "-darwin20-gcc"
         elif spec["arch"] == "aarch64": vpx_target = "arm64-linux-gcc"
-        elif spec["arch"] == "riscv64": vpx_target = "generic-gnu"
+        # armv7-linux-gcc assumes NEON, which ARMv6 boards lack
+        elif spec["arch"] in ("riscv64", "arm"): vpx_target = "generic-gnu"
         else: vpx_target = "x86_64-linux-gcc"
         cfg = ["sh", "./configure", "--prefix=" + str(prefix),
                "--target=" + vpx_target, "--enable-static", "--disable-shared",
@@ -1073,6 +1097,8 @@ def configure_target(requested, build_platform, configure_host=None, configure_b
             requested = "linux-aarch64"
         elif build_platform.startswith("riscv64") or build_platform == "linux-riscv64":
             requested = "linux-riscv64"
+        elif build_platform in ("armhf", "linux-armhf"):
+            requested = "linux-armhf"
         else:
             inferred_native = True
             command = shlex.split(os.environ.get("CC", "gcc"))
@@ -1085,7 +1111,8 @@ def configure_target(requested, build_platform, configure_host=None, configure_b
                              else "macos-x86_64")
             else:
                 requested = ("linux-riscv64" if machine.startswith("riscv64") else
-                             "linux-aarch64" if machine.startswith(("aarch64", "arm64")) else "linux-x86_64")
+                             "linux-aarch64" if machine.startswith(("aarch64", "arm64")) else
+                             "linux-armhf" if machine.startswith("arm") else "linux-x86_64")
     spec = dict(TARGETS[requested])
     if spec.get("android") and not android_ndk_root():
         sys.exit("Set ANDROID_NDK or NDK_ROOT to an installed Android NDK.")
