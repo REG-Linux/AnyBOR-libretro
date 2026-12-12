@@ -255,7 +255,9 @@ class PlayerPropertyInputTests(unittest.TestCase):
         result = run_native(engine, '#define ENDPOINT_ONLY 1\n' +
                             program(engine, [profile], reject_last_slot=True))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('native_result == original_result', result.stderr)
+        # A lost slot now reads as empty, so the value differs, not the status.
+        self.assertRegex(result.stderr, r'native_result == original_result|'
+                                        r'&native\.result,&original\.result')
         self.assertNotIn('runtime error:', result.stderr)
         self.assertNotIn('ERROR: AddressSanitizer', result.stderr)
 
