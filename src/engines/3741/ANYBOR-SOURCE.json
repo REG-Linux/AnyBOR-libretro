@@ -375,10 +375,11 @@
       "upstream_sha256": "3634f5c8c74cfd85742aad4f993c724d22ce139fd36eb3604577287459e8cbde"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "852469d69b5e2b4019951c27a03b1a656aedf6f6ca6b9b459814f2c0d187ba46",
+      "distributed_sha256": "03bb56b2b9ac5a34fcfcc756c75b721d86a6dbb8229bfc1db2336c213fd214ec",
       "modified": true,
-      "summary": "Match each profile's native transparency when blending an indexed screen into 32-bit pixels and its pre-3600 opaque, unblended copy-width limit.",
+      "summary": "Match each profile's native transparency when blending an indexed screen into 32-bit pixels and its pre-3600 opaque, unblended copy-width limit. Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "logical-profile-compatibility",
         "record-dates-and-file-notices"
       ],
@@ -448,9 +449,12 @@
       "upstream_sha256": "e0f6b6a3c56091a76365b8b07158610190ea6f2fd219a5c710c08e7991bd28fc"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "fa10305808e4c58b7d7f7167b64fd626a6321d12d3dd75e1780ffea32187b2ea",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "d75f15238c48d89014b818f655bf6c929fdbd7fe4c401d184303b7e9c3664236",
+      "modified": true,
+      "summary": "Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
+      "topics": [
+        "blend-row-kernels"
+      ],
       "upstream_sha256": "fa10305808e4c58b7d7f7167b64fd626a6321d12d3dd75e1780ffea32187b2ea"
     },
     "source/gamelib/timer.h": {
@@ -460,10 +464,11 @@
       "upstream_sha256": "3d6178293aaec327311528ab0ada0b8cad4443d4c703803a05b189105c86e861"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "45edd532d081518e85f24a98c190d1527e0ef144035f4994334411ac09285ab5",
+      "distributed_sha256": "65bea2f964f0d729c2af6c65c8f1b27fe20089a58dc36b00a25e35bc80c89435",
       "modified": true,
-      "summary": "Provide ordinary external C linkage for the native transform helpers and remove discarded comma reads without changing raster calculations. Resolve palette blend tables within the selected profile's native domain, retaining missing-table fallback. Preserve each profile's indexed remap, fill and blend precedence. Test source transparency before fill replacement.",
+      "summary": "Provide ordinary external C linkage for the native transform helpers and remove discarded comma reads without changing raster calculations. Resolve palette blend tables within the selected profile's native domain, retaining missing-table fallback. Preserve each profile's indexed remap, fill and blend precedence. Test source transparency before fill replacement. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path.",
       "topics": [
+        "blend-row-kernels",
         "compiler-warning-cleanup",
         "logical-profile-compatibility",
         "record-dates-and-file-notices"

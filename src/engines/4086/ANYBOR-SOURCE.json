@@ -382,9 +382,12 @@
       "upstream_sha256": "5f5ff5c6916e54b4435b7a88136dc48d4617aaf5ffb318bc1672003449c8d295"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "007f773be5f17eedda442b0be564c42d74d3b5780b869c88538e6fddd8505da7",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "20f4d75ebcb59a11c49d015ec98c4669c088f3fdb44f72b78620140da68f37de",
+      "modified": true,
+      "summary": "Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
+      "topics": [
+        "blend-row-kernels"
+      ],
       "upstream_sha256": "007f773be5f17eedda442b0be564c42d74d3b5780b869c88538e6fddd8505da7"
     },
     "source/gamelib/soundmix.c": {
@@ -459,10 +462,11 @@
       "upstream_sha256": "2a3cf17d56f92f122ee229cb288fd45676cb72af5442626cb8a8d399e862aee8"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "da938b59b619b3559dc44c7fd85fc948a4e5c9b01caa9301fa5ec59b49c127de",
+      "distributed_sha256": "ebbd9f13aed90cea0214a67b065589d4d6eeccb75d6d340303ddd2558365d3fe",
       "modified": true,
-      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels.",
+      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "encoded-sprite-safety"
       ],
       "upstream_sha256": "9461fddcc732973c80aa1e01fb064edd131ac059f3e0371f37a854b19c3ef100"
@@ -494,10 +498,11 @@
       "upstream_sha256": "4624981f1b2a45faad0a9781e4ced590e3d5041007e0a0acba8c9d463c2657a0"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "704fb1e494d4be54a6dab0de58525d0c0a9fb35554e505efbeabbdb85f6506cb",
+      "distributed_sha256": "2818cc95853833fa91a62e9eb07f59da398d06a621309afeaaf36651865daee3",
       "modified": true,
-      "summary": "Drop comma expressions that read the variables they were meant to declare. Select native water-drawing log emission by profile. Preserve native integer or floating rotation storage by profile, with unchanged slot size and typed script, parser, mirror, copy and raster access. Bound integer rotation results and initial trigonometric table indices.",
+      "summary": "Drop comma expressions that read the variables they were meant to declare. Select native water-drawing log emission by profile. Preserve native integer or floating rotation storage by profile, with unchanged slot size and typed script, parser, mirror, copy and raster access. Bound integer rotation results and initial trigonometric table indices. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path.",
       "topics": [
+        "blend-row-kernels",
         "logical-profile-compatibility",
         "record-dates-and-file-notices"
       ],

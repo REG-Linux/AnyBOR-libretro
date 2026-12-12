@@ -34,13 +34,14 @@ unsigned blend_screen32(unsigned color1, unsigned color2);
 unsigned blend_multiply32(unsigned color1, unsigned color2);
 unsigned blend_half32(unsigned color1, unsigned color2);
 
-/* Row kernel for a native blend function, or none to keep the pixel path. */
+/* Row kernel for a native blend function, or none to keep the pixel path.
+ * The kernels match the blend tables; the fallback without one swaps channels. */
 static int blend32_row_op(unsigned (*blendfp)(unsigned, unsigned))
 {
     if(!OBOR_BLEND32_ROWS) return OBOR_BLEND32_NONE;
-    if(blendfp == blend_screen32) return OBOR_BLEND32_SCREEN;
-    if(blendfp == blend_multiply32) return OBOR_BLEND32_MULTIPLY;
-    if(blendfp == blend_half32) return OBOR_BLEND32_HALF;
+    if(blendfp == blend_screen32 && blendtables[BLEND_SCREEN]) return OBOR_BLEND32_SCREEN;
+    if(blendfp == blend_multiply32 && blendtables[BLEND_MULTIPLY]) return OBOR_BLEND32_MULTIPLY;
+    if(blendfp == blend_half32 && blendtables[BLEND_HALF]) return OBOR_BLEND32_HALF;
     return OBOR_BLEND32_NONE;
 }
 /////////////////////////////////////////////////////////////////////////////

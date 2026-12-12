@@ -347,9 +347,12 @@
       "upstream_sha256": "1532aa5470a37b10b3ded3778399de8e64ba407124204789dc290083a4f53732"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "d69a29810c89cbf421a723c1eb78ae2a6bbf1f4ccfab304d0a3a0e9b532a4b19",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "270234c204317d6e370154014fb73667aec84113df05c789da82752172f59f59",
+      "modified": true,
+      "summary": "Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
+      "topics": [
+        "blend-row-kernels"
+      ],
       "upstream_sha256": "d69a29810c89cbf421a723c1eb78ae2a6bbf1f4ccfab304d0a3a0e9b532a4b19"
     },
     "source/gamelib/sound_channel.c": {
@@ -441,10 +444,11 @@
       "upstream_sha256": "fc095a69ae5411127dc09cbddadcbf39a94dc8a1a0bb10b5fb434cb7385dd5b9"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "74a24f009dfe26e119407bf981b9088e46816668218d57d6706be41f676c0ae3",
+      "distributed_sha256": "1d1e4998fbd30404fd8de46964f588a6e7832d2315c1e4329439bca49d2692b6",
       "modified": true,
-      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels.",
+      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "encoded-sprite-safety"
       ],
       "upstream_sha256": "b12956d4e68a449432ff435bed488cfc276fd52b417d4b45c9f883563a58c20c"
@@ -466,10 +470,11 @@
       "upstream_sha256": "d4fd205857100a808b95265eb3203d064e118ea494c9d053d5585c16ad81789f"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "8749a940c34a97680cbbd22e47135775d57ee8d13a67fd70c870b23fc2b798eb",
+      "distributed_sha256": "4ae282312c899a89b3a1100ab3bc3ba9c4137a7640b5fda5e45869716ac92922",
       "modified": true,
-      "summary": "Keep absent transform masks null during sprite seeks and traversal; retain native masked cursor positioning.",
+      "summary": "Keep absent transform masks null during sprite seeks and traversal; retain native masked cursor positioning. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path.",
       "topics": [
+        "blend-row-kernels",
         "encoded-sprite-safety"
       ],
       "upstream_sha256": "b0636ffe0f3913b573d9f0fbad239c110084c18a9f6a366e507902803bc7dea0"

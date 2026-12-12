@@ -386,9 +386,12 @@
       "upstream_sha256": "5b4ec8ffbc87c83146b448c5b116f0bce6dcb14c0651f7328444c43d7fe907cd"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "aea628c1ab97d06ada78d87cffef625176fb8186190e5d601fc9a575e8f6d40e",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "17ecd002d29e509b00e4f7b384e80a63c6f9f58973e19b216ed7a2b00f70bfca",
+      "modified": true,
+      "summary": "Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
+      "topics": [
+        "blend-row-kernels"
+      ],
       "upstream_sha256": "aea628c1ab97d06ada78d87cffef625176fb8186190e5d601fc9a575e8f6d40e"
     },
     "source/gamelib/soundmix.c": {
@@ -457,10 +460,11 @@
       "upstream_sha256": "80a8cd382e8589a3334b22c094071c5bb2b11fba569bd2ea40bba4f60b0e864e"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "a0ed4cc078615dbb1b0bf380bcbfebc399d49a0ca344db9f6c8ddfccc67c667a",
+      "distributed_sha256": "081c174005ad405934b47aff2239b3c94d1660808e94fe6705b7af90c1f03e05",
       "modified": true,
-      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels.",
+      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "encoded-sprite-safety"
       ],
       "upstream_sha256": "bc7d53055defe283c3ba055cf5f58dca2e7e483fdf7893d12a9596e8e60853f2"
@@ -472,10 +476,11 @@
       "upstream_sha256": "3d6178293aaec327311528ab0ada0b8cad4443d4c703803a05b189105c86e861"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "ce76d6e621069b2e63595a296c826c2b31427db3cf20df633f03d1bd5a524116",
+      "distributed_sha256": "9e229541990bf4dd7346856428bfa98c7e2972277e826695c501a78554a67bf5",
       "modified": true,
-      "summary": "Drop comma expressions that read the variables they were meant to declare. Share the original trigonometric tables and inverse-square-root calculation with the script engine.",
+      "summary": "Drop comma expressions that read the variables they were meant to declare. Share the original trigonometric tables and inverse-square-root calculation with the script engine. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path.",
       "topics": [
+        "blend-row-kernels",
         "compiler-warning-cleanup",
         "logical-profile-compatibility",
         "record-dates-and-file-notices"

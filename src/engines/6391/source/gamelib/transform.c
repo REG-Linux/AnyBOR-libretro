@@ -30,6 +30,17 @@ unsigned blend_screen32(unsigned color1, unsigned color2);
 unsigned blend_multiply32(unsigned color1, unsigned color2);
 unsigned blend_half32(unsigned color1, unsigned color2);
 
+/* Row kernel for a native blend function, or none to keep the pixel path.
+ * The kernels match the blend tables; the fallback without one swaps channels. */
+static int blend32_row_op(unsigned (*blendfp)(unsigned, unsigned))
+{
+    if(!OBOR_BLEND32_ROWS) return OBOR_BLEND32_NONE;
+    if(blendfp == blend_screen32 && blendtables[BLEND_SCREEN]) return OBOR_BLEND32_SCREEN;
+    if(blendfp == blend_multiply32 && blendtables[BLEND_MULTIPLY]) return OBOR_BLEND32_MULTIPLY;
+    if(blendfp == blend_half32 && blendtables[BLEND_HALF]) return OBOR_BLEND32_HALF;
+    return OBOR_BLEND32_NONE;
+}
+
 static transpixelfunc pfp;
 static unsigned int fillcolor;
 static blend16fp pfp16;
@@ -1504,13 +1515,11 @@ void gfx_draw_water(s_screen *dest, gfx_entry *src, int x, int y, int centerx, i
 
     /* Whole rows through the kernels when write_pixel() would only blend. */
     int row_op = OBOR_BLEND32_NONE;
-    if(OBOR_BLEND32_ROWS && dpf == PIXEL_32 && !fillcolor && ptr_src != ptr_dest &&
+    if(dpf == PIXEL_32 && !fillcolor && ptr_src != ptr_dest &&
        (handle_src->screen->magic == screen_magic || handle_src->screen->magic == bitmap_magic) &&
        (spf == PIXEL_32 || (spf == PIXEL_x8 && table)))
     {
-        if(pfp32 == blend_screen32) row_op = OBOR_BLEND32_SCREEN;
-        else if(pfp32 == blend_multiply32) row_op = OBOR_BLEND32_MULTIPLY;
-        else if(pfp32 == blend_half32) row_op = OBOR_BLEND32_HALF;
+        row_op = blend32_row_op(pfp32);
     }
 
     u = (drawmethod->water.watermode == 1) ? distortion((int)s, amplitude) : amplitude;

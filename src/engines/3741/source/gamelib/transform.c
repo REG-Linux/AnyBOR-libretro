@@ -9,6 +9,9 @@
  * retaining missing-table fallback. Preserve each profile's indexed remap,
  * fill and blend precedence. Test source transparency before fill
  * replacement.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * blend whole 32-bit water rows with screen, multiply or half through the
+ * shared row kernels, with results identical to the per-pixel path.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/3741.md
  * at the source repository root. Original notices follow below.
@@ -28,6 +31,22 @@
 #include <assert.h>
 #include "globals.h"
 #include "types.h"
+#include "anybor_blend32.h"
+
+unsigned blend_screen32(unsigned color1, unsigned color2);
+unsigned blend_multiply32(unsigned color1, unsigned color2);
+unsigned blend_half32(unsigned color1, unsigned color2);
+
+/* Row kernel for a native blend function, or none to keep the pixel path.
+ * The kernels match the blend tables; the fallback without one keeps channels only before build 3730. */
+static int blend32_row_op(unsigned (*blendfp)(unsigned, unsigned))
+{
+    if(!OBOR_BLEND32_ROWS) return OBOR_BLEND32_NONE;
+    if(blendfp == blend_screen32 && (obor_profile_build < 3730 || blendtables[BLEND_SCREEN])) return OBOR_BLEND32_SCREEN;
+    if(blendfp == blend_multiply32 && (obor_profile_build < 3730 || blendtables[BLEND_MULTIPLY])) return OBOR_BLEND32_MULTIPLY;
+    if(blendfp == blend_half32 && (obor_profile_build < 3730 || blendtables[BLEND_HALF])) return OBOR_BLEND32_HALF;
+    return OBOR_BLEND32_NONE;
+}
 
 static transpixelfunc pfp;
 static unsigned int fillcolor;
@@ -763,7 +782,7 @@ float _sinfactors[256] = {1.0f,1.0245412285229123f,1.049067674327418f,1.07356456
 #define distortion(x, a) ((int)(_sinfactors[x]*a+0.5))
 
 void gfx_draw_water(s_screen *dest, gfx_entry* src, int x, int y, int centerx, int centery, s_drawmethod* drawmethod){
-	int sw, sh, dw, dh, ch, sy, t, u, sbeginx, sendx, bytestocopy, dbeginx, dendx, amplitude, time;
+	int sw, sh, dw, dh, ch, sy, t, u, sbeginx, sendx, bytestocopy, dbeginx, dendx, amplitude, time, row_op;
 	float s, wavelength;
 
 	init_gfx_global_draw_stuff(dest, src, drawmethod);
@@ -797,6 +816,13 @@ void gfx_draw_water(s_screen *dest, gfx_entry* src, int x, int y, int centerx, i
 	if(y+sh > dh) ch -= (y+sh) - dh;
 
 	if(y<0) y = 0;
+
+	/* Whole rows through the kernels when write_pixel() would only blend. */
+	row_op = OBOR_BLEND32_NONE;
+	if(dpf == PIXEL_32 && !fillcolor && cur_src && ptr_src != ptr_dest &&
+	   (obor_gfx_entry_type(handle_src) == gfx_screen || obor_gfx_entry_type(handle_src) == gfx_bitmap) &&
+	   (spf == PIXEL_32 || (spf == PIXEL_x8 && table)))
+		row_op = blend32_row_op(pfp32);
 
 	u = (drawmethod->water.watermode==1)?distortion((int)s, amplitude):amplitude;
 	wavelength = 256 / drawmethod->water.wavelength;
@@ -833,6 +859,13 @@ void gfx_draw_water(s_screen *dest, gfx_entry* src, int x, int y, int centerx, i
 		if(obor_profile_build >= 3617 && pixelformat==PIXEL_8 && (obor_profile_build < 3618 || !transbg) && obor_gfx_entry_type(src)==gfx_screen){
 			dest_seek(dbeginx, y); src_seek(sbeginx, sy);
 			copy_pixel_block(dendx-dbeginx);
+		}else if(row_op){
+			bytestocopy = dendx-dbeginx;
+			dest_seek(dbeginx, y); src_seek(sbeginx, sy);
+			if(spf == PIXEL_x8)
+				obor_blend32_row_x8(row_op, (uint32_t *)cur_dest, cur_src, (const uint32_t *)table, bytestocopy, transbg);
+			else
+				obor_blend32_row(row_op, (uint32_t *)cur_dest, (const uint32_t *)cur_src, bytestocopy, transbg);
 		}else{
 			bytestocopy = dendx-dbeginx;
 			//TODO: optimize this if necessary

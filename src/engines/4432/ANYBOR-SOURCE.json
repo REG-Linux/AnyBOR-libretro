@@ -375,9 +375,12 @@
       "upstream_sha256": "5f5ff5c6916e54b4435b7a88136dc48d4617aaf5ffb318bc1672003449c8d295"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "007f773be5f17eedda442b0be564c42d74d3b5780b869c88538e6fddd8505da7",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "2ac8d38148b92316142ab8327d7ee071fb0ac9ede74592eaf0638bc111e2ea71",
+      "modified": true,
+      "summary": "Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
+      "topics": [
+        "blend-row-kernels"
+      ],
       "upstream_sha256": "007f773be5f17eedda442b0be564c42d74d3b5780b869c88538e6fddd8505da7"
     },
     "source/gamelib/soundmix.c": {
@@ -445,10 +448,11 @@
       "upstream_sha256": "2a3cf17d56f92f122ee229cb288fd45676cb72af5442626cb8a8d399e862aee8"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "50d5ab2398728e9193e74b87362e0f3b0a1a53569b230db4f15b47a5372c2d0f",
+      "distributed_sha256": "cf4b57d5b40b36edad56ce33d83218709f5439eeb5c207d3c215f5843f6d17e3",
       "modified": true,
-      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels.",
+      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "encoded-sprite-safety"
       ],
       "upstream_sha256": "9461fddcc732973c80aa1e01fb064edd131ac059f3e0371f37a854b19c3ef100"
@@ -470,9 +474,12 @@
       "upstream_sha256": "ffe59228e601148979481493496de0b026d57f7c0672af51538d985d51f78ecb"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "b49aae0ae71011df05a0e3a6acdc822a042feb961a2114b6bdae122d701e543b",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "c035692cb818b0d449f56e31cad983b61b26345ce30ee99bb389323ffe4b384d",
+      "modified": true,
+      "summary": "Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path.",
+      "topics": [
+        "blend-row-kernels"
+      ],
       "upstream_sha256": "b49aae0ae71011df05a0e3a6acdc822a042feb961a2114b6bdae122d701e543b"
     },
     "source/gamelib/transform.h": {

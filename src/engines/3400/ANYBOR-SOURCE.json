@@ -445,10 +445,11 @@
       "upstream_sha256": "74e3e7de88b3f9c62a259e654a3a03b15a8ae23656ec92ded61dbfcb0f3e3955"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "a26b822ce9781b00ed1b42d4ac2397b49d161a83cad3602b087e2cacbacea0df",
+      "distributed_sha256": "30893fe5a2ff6cb5b68cb42a356e777082614dd35dcb4efd5474a9432f2ae281",
       "modified": true,
-      "summary": "Preserve native water palette fallback, row sampling, copy-case capacity and blend ordering in indexed 32-bit output.",
+      "summary": "Preserve native water palette fallback, row sampling, copy-case capacity and blend ordering in indexed 32-bit output. Blend screen, multiply and half rows, water rows included, through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "logical-profile-compatibility",
         "record-dates-and-file-notices"
       ],
@@ -526,10 +527,11 @@
       "upstream_sha256": "c72749c490ea0e8a3efc3e95ed275eb0f13757fe4b05d945b00944a4d08c4499"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "ba2145eb8abcfc223c3a0594e6a5411ee13df4f65e97f690e46114e23b24293b",
+      "distributed_sha256": "500fbb7a8bf94cf90538117657cede8d307d7de80a4fa1675bf5bc129997c0fe",
       "modified": true,
-      "summary": "Preserve each profile's scanline width order and shifted sprite clipping with its original 32-bit color and rotation tables. Select native inverse transforms, water sampling and palette composition by profile.",
+      "summary": "Preserve each profile's scanline width order and shifted sprite clipping with its original 32-bit color and rotation tables. Select native inverse transforms, water sampling and palette composition by profile. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "logical-profile-compatibility",
         "record-dates-and-file-notices"
       ],

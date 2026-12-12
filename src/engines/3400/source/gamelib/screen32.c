@@ -5,6 +5,10 @@
  * Upstream code retains its original license and notices.
  * Preserve native water palette fallback, row sampling, copy-case capacity
  * and blend ordering in indexed 32-bit output.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * blend screen, multiply and half rows, water rows included, through the
+ * shared row kernels, with results identical to the per-pixel blend
+ * functions.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/3400.md
  * at the source repository root. Original notices follow below.
@@ -23,6 +27,22 @@
 #include "types.h"
 
 #include "obor_water.h"
+#include "anybor_blend32.h"
+
+unsigned blend_screen32(unsigned color1, unsigned color2);
+unsigned blend_multiply32(unsigned color1, unsigned color2);
+unsigned blend_half32(unsigned color1, unsigned color2);
+
+/* Row kernel for a native blend function, or none to keep the pixel path.
+ * The kernels match the blend tables; this engine's fallback keeps channels too. */
+static int blend32_row_op(u32 (*blendfp)(u32, u32))
+{
+    if(!OBOR_BLEND32_ROWS) return OBOR_BLEND32_NONE;
+    if(blendfp == blend_screen32) return OBOR_BLEND32_SCREEN;
+    if(blendfp == blend_multiply32) return OBOR_BLEND32_MULTIPLY;
+    if(blendfp == blend_half32) return OBOR_BLEND32_HALF;
+    return OBOR_BLEND32_NONE;
+}
 extern float _sinfactors[256];
 #define distortion(x, a) ((int)(_sinfactors[x]*a+0.5))
 
@@ -30,10 +50,12 @@ extern float _sinfactors[256];
 void putscreenx8p32_water(s_screen * dest, s_screen * src, int x, int y, int key, u32* remap, u32(*blendfp)(u32,u32), int amplitude, float wavelength, int time, int watermode)
 {
     obor_water_rows w;
-    int row, sx, dx, count, j;
+    int row, sx, dx, count, j, op;
     if(!obor_water_begin(&w, dest, src, x, y, amplitude, wavelength, time, watermode)) return;
     if((obor_profile_build < 3390 || obor_profile_build >= 3401) && !remap) remap = (u32*)src->palette;
     if(!remap) return;
+    /* 3390-3400 blend against the base rows; leave those to the pixel loop. */
+    op = (obor_profile_build < 3390 || obor_profile_build >= 3401) ? blend32_row_op(blendfp) : OBOR_BLEND32_NONE;
     for(row = 0; row < w.rows; ++row) {
         unsigned char *sp;
         u32 *dp;
@@ -42,6 +64,10 @@ void putscreenx8p32_water(s_screen * dest, s_screen * src, int x, int y, int key
         dp = ((u32*)dest->data) + (size_t)(w.dy + row) * w.dw + dx;
         if((size_t)count > (size_t)w.dw * w.dh - ((size_t)(w.dy + row) * w.dw + dx))
             count = (int)((size_t)w.dw * w.dh - ((size_t)(w.dy + row) * w.dw + dx));
+        if(op) {
+            obor_blend32_row_x8(op, (uint32_t *)dp, sp, (const uint32_t *)remap, count, key);
+            continue;
+        }
         if(obor_profile_build < 3390 && !key && !blendfp) {
             u32pcpy(dp, sp, remap, (unsigned)count);
             continue;
@@ -98,7 +124,16 @@ void putscreenx8p32(s_screen * dest, s_screen * src, int x, int y, int key, u32*
 	sp += (soy*sw + sox);
 	dp += (y*dw + x);
 
-	if(blendfp)
+	if(blendfp && blend32_row_op(blendfp))
+	{
+		int op = blend32_row_op(blendfp);
+		do{
+			obor_blend32_row_x8(op, (uint32_t *)dp, sp, (const uint32_t *)remap, cw, key);
+			sp += sw;
+			dp += dw;
+		}while(--ch);
+	}
+	else if(blendfp)
 	{
 		if(key) // color key, should be slower
 		{
@@ -191,7 +226,17 @@ void blendscreen32(s_screen * dest, s_screen * src, int x, int y, int key, u32(*
 	sp += (soy*sw + sox);
 	dp += (y*dw + x);
 
-	if(blendfp)
+	/* Rows are blended in order, so only distinct buffers take the kernel. */
+	if(blendfp && src->data != dest->data && blend32_row_op(blendfp))
+	{
+		int op = blend32_row_op(blendfp);
+		do{
+			obor_blend32_row(op, (uint32_t *)dp, (const uint32_t *)sp, cw, key);
+			sp += sw;
+			dp += dw;
+		}while(--ch);
+	}
+	else if(blendfp)
 	{
 		if(key) // with colour key
 		{

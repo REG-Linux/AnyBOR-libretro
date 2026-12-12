@@ -5,6 +5,9 @@
  * Upstream code retains its original license and notices.
  * Keep absent transform masks null during sprite seeks and traversal; retain
  * native masked cursor positioning.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * blend whole 32-bit water rows with screen, multiply or half through the
+ * shared row kernels, with results identical to the per-pixel path.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/8028.md
  * at the source repository root. Original notices follow below.
@@ -26,6 +29,22 @@
 #include "types.h"
 #include "sprite.h"
 #include "transform.h"
+#include "anybor_blend32.h"
+
+unsigned blend_screen32(unsigned color1, unsigned color2);
+unsigned blend_multiply32(unsigned color1, unsigned color2);
+unsigned blend_half32(unsigned color1, unsigned color2);
+
+/* Row kernel for a native blend function, or none to keep the pixel path.
+ * The kernels match the blend tables; the fallback without one swaps channels. */
+static int blend32_row_op(unsigned (*blendfp)(unsigned, unsigned))
+{
+    if(!OBOR_BLEND32_ROWS) return OBOR_BLEND32_NONE;
+    if(blendfp == blend_screen32 && blendtables[BLEND_SCREEN]) return OBOR_BLEND32_SCREEN;
+    if(blendfp == blend_multiply32 && blendtables[BLEND_MULTIPLY]) return OBOR_BLEND32_MULTIPLY;
+    if(blendfp == blend_half32 && blendtables[BLEND_HALF]) return OBOR_BLEND32_HALF;
+    return OBOR_BLEND32_NONE;
+}
 
 static transpixelfunc pfp;
 static unsigned int fillcolor;
@@ -1525,6 +1544,15 @@ void gfx_draw_water(s_screen *dest, gfx_entry *src, int x, int y, int centerx, i
         y = 0;
     }
 
+    /* Whole rows through the kernels when write_pixel() would only blend. */
+    int row_op = OBOR_BLEND32_NONE;
+    if(dpf == PIXEL_32 && !fillcolor && ptr_src != ptr_dest && !ptr_src_mask &&
+       (handle_src->screen->magic == screen_magic || handle_src->screen->magic == bitmap_magic) &&
+       (spf == PIXEL_32 || (spf == PIXEL_x8 && table)))
+    {
+        row_op = blend32_row_op(pfp32);
+    }
+
     u = (drawmethod->water.watermode == 1) ? distortion((int)s, amplitude) : amplitude;
     wavelength = 256 / drawmethod->water.wavelength;
     s += sy * wavelength;
@@ -1577,6 +1605,16 @@ void gfx_draw_water(s_screen *dest, gfx_entry *src, int x, int y, int centerx, i
             dest_seek(dbeginx, y);
             src_seek(sbeginx, sy);
             copy_pixel_block(dendx - dbeginx);
+        }
+        else if(row_op)
+        {
+            bytestocopy = dendx - dbeginx;
+            dest_seek(dbeginx, y);
+            src_seek(sbeginx, sy);
+            if(spf == PIXEL_x8)
+                obor_blend32_row_x8(row_op, (uint32_t *)cur_dest, cur_src, (const uint32_t *)table, bytestocopy, transbg);
+            else
+                obor_blend32_row(row_op, (uint32_t *)cur_dest, (const uint32_t *)cur_src, bytestocopy, transbg);
         }
         else
         {
