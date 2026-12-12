@@ -11,6 +11,78 @@
 #include "anybor_zip_path.h"
 #include "anybor_crt.h"
 #include "anybor_state_padding.h"
+#include "anybor_blend32.h"
+
+/* The engines' 32-bit blend tables (create_*32_tbl) and _color(). */
+static unsigned blend32_reference(const unsigned char *tbl, unsigned s, unsigned d)
+{
+    return tbl[((s & 0xFF) << 8) | (d & 0xFF)] |
+           (unsigned)tbl[(s & 0xFF00) | ((d >> 8) & 0xFF)] << 8 |
+           (unsigned)tbl[((s >> 8) & 0xFF00) | ((d >> 16) & 0xFF)] << 16;
+}
+
+static uint32_t blend32_random(uint32_t *seed)
+{
+    *seed = *seed * 1664525u + 1013904223u;
+    return *seed;
+}
+
+static void test_blend32_rows(void)
+{
+    static unsigned char tables[4][65536];
+    static uint32_t src[65536], dst[65536], want[65536], index_dst[256];
+    static unsigned char index[256];
+    uint32_t palette[256], seed = 12345;
+    unsigned a, b, i;
+    int op, n, key;
+    for (a = 0; a < 256; ++a)
+        for (b = 0; b < 256; ++b) {
+            tables[OBOR_BLEND32_SCREEN][(a << 8) | b] = (unsigned char)((((a ^ 255) * (b ^ 255)) / 255) ^ 255);
+            tables[OBOR_BLEND32_MULTIPLY][(a << 8) | b] = (unsigned char)((a * b) >> 8);
+            tables[OBOR_BLEND32_HALF][(a << 8) | b] = (unsigned char)((a + b) >> 1);
+        }
+    for (op = OBOR_BLEND32_SCREEN; op <= OBOR_BLEND32_HALF; ++op)
+        for (key = 0; key < 2; ++key) {
+            /* Every channel pair, misaligned start and a scalar tail. */
+            for (i = 0; i < 65536; ++i) {
+                a = i >> 8, b = i & 255;
+                src[i] = a | b << 8 | ((a * 7 + b) & 255) << 16 | (blend32_random(&seed) & 0xFF000000u);
+                dst[i] = b | a << 8 | (a ^ b) << 16 | (blend32_random(&seed) & 0xFF000000u);
+                if (key && i % 7 == 3)
+                    src[i] = 0;
+                want[i] = key && !src[i] ? dst[i] : blend32_reference(tables[op], src[i], dst[i]);
+            }
+            want[0] = dst[0];
+            obor_blend32_row(op, dst + 1, src + 1, 65533, key);
+            want[65534] = dst[65534];
+            want[65535] = dst[65535];
+            assert(!memcmp(dst, want, sizeof(dst)));
+        }
+    for (i = 0; i < 256; ++i)
+        palette[i] = blend32_random(&seed);
+    for (op = OBOR_BLEND32_SCREEN; op <= OBOR_BLEND32_HALF; ++op)
+        for (n = 0; n <= 200; ++n)
+            for (key = 0; key < 3; ++key) {
+                for (i = 0; i < 256; ++i) {
+                    index[i] = (unsigned char)(blend32_random(&seed) >> 24);
+                    if (key && i % 5 == 1)
+                        index[i] = 0;
+                    index_dst[i] = blend32_random(&seed);
+                }
+                for (i = 0; i < 256; ++i)
+                    want[i] = index_dst[i];
+                for (i = 0; i < (unsigned)n; ++i) {
+                    unsigned at = key == 2 ? (unsigned)n - 1 - i : i;
+                    if (key != 1 || index[i])
+                        want[at] = blend32_reference(tables[op], palette[index[i]], index_dst[at]);
+                }
+                if (key == 2)
+                    obor_blend32_row_x8_flip(op, index_dst, index, palette, n);
+                else
+                    obor_blend32_row_x8(op, index_dst, index, palette, n, key);
+                assert(!memcmp(index_dst, want, sizeof(index_dst)));
+            }
+}
 
 static void test_state_padding(void)
 {
@@ -322,6 +394,7 @@ static void pixel(int x, int y, void *unused)
 
 int main(void)
 {
+    test_blend32_rows();
     int r, x, y;
     test_crt();
     test_crt_filter();

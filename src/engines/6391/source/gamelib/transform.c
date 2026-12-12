@@ -1,3 +1,14 @@
+/* AnyBOR modification record: 2026-12-12.
+ * Port maintained by retrodiv <retrodiv@proton.me>.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions).
+ * These contributions are licensed under BSD-3-Clause; see LICENSE at the root.
+ * Upstream code retains its original license and notices.
+ * Blend whole 32-bit water rows with screen, multiply or half through the
+ * shared row kernels, with results identical to the per-pixel path.
+ * See MODIFICATIONS.md and docs/modifications/6391.md
+ * at the source repository root. Original notices follow below.
+ */
+
 /*
  * OpenBOR - http://www.LavaLit.com
  * -----------------------------------------------------------------------
@@ -13,6 +24,11 @@
 #include "globals.h"
 #include "types.h"
 #include "transform.h"
+#include "anybor_blend32.h"
+
+unsigned blend_screen32(unsigned color1, unsigned color2);
+unsigned blend_multiply32(unsigned color1, unsigned color2);
+unsigned blend_half32(unsigned color1, unsigned color2);
 
 static transpixelfunc pfp;
 static unsigned int fillcolor;
@@ -1486,6 +1502,17 @@ void gfx_draw_water(s_screen *dest, gfx_entry *src, int x, int y, int centerx, i
         y = 0;
     }
 
+    /* Whole rows through the kernels when write_pixel() would only blend. */
+    int row_op = OBOR_BLEND32_NONE;
+    if(OBOR_BLEND32_ROWS && dpf == PIXEL_32 && !fillcolor && ptr_src != ptr_dest &&
+       (handle_src->screen->magic == screen_magic || handle_src->screen->magic == bitmap_magic) &&
+       (spf == PIXEL_32 || (spf == PIXEL_x8 && table)))
+    {
+        if(pfp32 == blend_screen32) row_op = OBOR_BLEND32_SCREEN;
+        else if(pfp32 == blend_multiply32) row_op = OBOR_BLEND32_MULTIPLY;
+        else if(pfp32 == blend_half32) row_op = OBOR_BLEND32_HALF;
+    }
+
     u = (drawmethod->water.watermode == 1) ? distortion((int)s, amplitude) : amplitude;
     wavelength = 256 / drawmethod->water.wavelength;
     s += sy * wavelength;
@@ -1538,6 +1565,16 @@ void gfx_draw_water(s_screen *dest, gfx_entry *src, int x, int y, int centerx, i
             dest_seek(dbeginx, y);
             src_seek(sbeginx, sy);
             copy_pixel_block(dendx - dbeginx);
+        }
+        else if(row_op)
+        {
+            bytestocopy = dendx - dbeginx;
+            dest_seek(dbeginx, y);
+            src_seek(sbeginx, sy);
+            if(spf == PIXEL_x8)
+                obor_blend32_row_x8(row_op, (uint32_t *)cur_dest, cur_src, (const uint32_t *)table, bytestocopy, transbg);
+            else
+                obor_blend32_row(row_op, (uint32_t *)cur_dest, (const uint32_t *)cur_src, bytestocopy, transbg);
         }
         else
         {

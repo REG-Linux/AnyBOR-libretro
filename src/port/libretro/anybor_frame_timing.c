@@ -9,6 +9,9 @@
  *   queue    spriteq_draw minus the sprites/screens it drew (sort, boxes)
  *   convert  engine screen -> XRGB8888 for the frontend
  *   frontend time outside the engine coroutine (RetroArch, glue, audio)
+ * then "modes": ms per frame by blend mode for sprites (s) and screens (b):
+ * 1 screen, 2 multiply, 3 overlay, 4 hardlight, 5 dodge, 6 half/channel,
+ * t tint.
  *
  * On Linux the engine partial link wraps putsprite, putscreen and
  * spriteq_draw (DRAW_WRAPS in Makefile.libretro). All state sits in obor_rt,
@@ -25,6 +28,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 enum { FT_PLAIN, FT_BLEND, FT_FX, FT_SCREEN, FT_QUEUE, FT_CONVERT,
@@ -33,6 +37,7 @@ static const char *const ft_names[FT_N] = {
     "plain", "blend", "fx", "screens", "queue", "convert",
     "logic", "engine", "frontend" };
 
+#define FT_MODES 8 /* drawmethod alpha 0-6, 7 tint */
 #define FT_WINDOW 300
 #define FT_GAP_NS 250000000ULL /* longer frontend pauses: menu, load */
 
@@ -43,6 +48,7 @@ static struct {
     uint64_t cur[FT_N], queue_total, queue_inner;
     unsigned cur_sprites, cur_blended;
     uint64_t sum[FT_N], max[FT_N];
+    uint64_t mode_sprite[FT_MODES], mode_screen[FT_MODES];
     unsigned long sprites, blended;
     unsigned frames;
     int width, height, pixelformat;
@@ -100,9 +106,22 @@ static void ft_report(void)
         fprintf(stderr, " %s %.3f/%.3f", ft_names[i], ft_ms(ft.sum[i]) / n,
                 ft_ms(ft.max[i]));
     }
-    fprintf(stderr, " | %.0f sprites/frame, %.0f blended, engine %.0f%% of 16.7 ms\n",
+    fprintf(stderr, " | %.0f sprites/frame, %.0f blended, engine %.0f%% of 16.7 ms",
             (double)ft.sprites / n, (double)ft.blended / n,
             ft_ms(ft.sum[FT_ENGINE]) / n / 16.667 * 100.0);
+    static const char mode_names[FT_MODES] = "0123456t";
+    int any = 0;
+    for (int kind = 0; kind < 2; ++kind)
+        for (int m = 1; m < FT_MODES; ++m) {
+            uint64_t v = kind ? ft.mode_screen[m] : ft.mode_sprite[m];
+            if (ft_ms(v) / n < 0.05)
+                continue;
+            fprintf(stderr, "%s %c%c %.2f", any++ ? "," : " | modes",
+                    kind ? 'b' : 's', mode_names[m], ft_ms(v) / n);
+        }
+    fputc('\n', stderr);
+    memset(ft.mode_sprite, 0, sizeof(ft.mode_sprite));
+    memset(ft.mode_screen, 0, sizeof(ft.mode_screen));
     memset(ft.sum, 0, sizeof(ft.sum));
     memset(ft.max, 0, sizeof(ft.max));
     ft.sprites = ft.blended = 0;
@@ -172,12 +191,25 @@ static int ft_drawmethod_enabled(const s_drawmethod *dm)
 #endif
 }
 
-static void ft_add(int bucket, uint64_t begin)
+/* Blend mode of an enabled drawmethod: alpha 1-6, FT_MODES-1 for tint. */
+static int ft_mode(const s_drawmethod *dm)
+{
+    if (!ft_drawmethod_enabled(dm))
+        return 0;
+#if OBOR_ENGINE_BUILD != 3400
+    if (dm->tintmode > 0)
+        return FT_MODES - 1;
+#endif
+    return dm->alpha > 0 && dm->alpha < FT_MODES - 1 ? dm->alpha : 0;
+}
+
+static uint64_t ft_add(int bucket, uint64_t begin)
 {
     uint64_t spent = ft_now() - begin;
     ft.cur[bucket] += spent;
     if (ft.in_queue)
         ft.queue_inner += spent;
+    return spent;
 }
 
 void __real_putsprite(int x, int y, s_sprite *sprite, s_screen *screen, s_drawmethod *drawmethod);
@@ -187,7 +219,7 @@ void __wrap_putsprite(int x, int y, s_sprite *sprite, s_screen *screen, s_drawme
         __real_putsprite(x, y, sprite, screen, drawmethod);
         return;
     }
-    int bucket = FT_PLAIN;
+    int bucket = FT_PLAIN, mode = ft_mode(drawmethod);
     if (ft_drawmethod_enabled(drawmethod))
         bucket = drawmethod->alpha > 0 ? FT_BLEND : FT_FX;
     ++ft.cur_sprites;
@@ -195,7 +227,7 @@ void __wrap_putsprite(int x, int y, s_sprite *sprite, s_screen *screen, s_drawme
     ++ft.depth;
     uint64_t begin = ft_now();
     __real_putsprite(x, y, sprite, screen, drawmethod);
-    ft_add(bucket, begin);
+    ft.mode_sprite[mode] += ft_add(bucket, begin);
     --ft.depth;
 }
 
@@ -206,10 +238,11 @@ void __wrap_putscreen(s_screen *dest, s_screen *src, int x, int y, s_drawmethod 
         __real_putscreen(dest, src, x, y, drawmethod);
         return;
     }
+    int mode = ft_mode(drawmethod);
     ++ft.depth;
     uint64_t begin = ft_now();
     __real_putscreen(dest, src, x, y, drawmethod);
-    ft_add(FT_SCREEN, begin);
+    ft.mode_screen[mode] += ft_add(FT_SCREEN, begin);
     --ft.depth;
 }
 

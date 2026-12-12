@@ -5,6 +5,9 @@
  * Upstream code retains its original license and notices.
  * Advance optional mask rows during top clipping only when a mask exists,
  * preserving indexed sprite pixels.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * blend screen, multiply and half runs through the shared row kernels,
+ * with results identical to the per-pixel blend functions.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/6391.md
  * at the source repository root. Original notices follow below.
@@ -25,6 +28,21 @@
 #include "globals.h"
 #include "types.h"
 #include "sprite.h"
+#include "anybor_blend32.h"
+
+unsigned blend_screen32(unsigned color1, unsigned color2);
+unsigned blend_multiply32(unsigned color1, unsigned color2);
+unsigned blend_half32(unsigned color1, unsigned color2);
+
+/* Row kernel for a native blend function, or none to keep the pixel path. */
+static int blend32_row_op(unsigned (*blendfp)(unsigned, unsigned))
+{
+    if(!OBOR_BLEND32_ROWS) return OBOR_BLEND32_NONE;
+    if(blendfp == blend_screen32) return OBOR_BLEND32_SCREEN;
+    if(blendfp == blend_multiply32) return OBOR_BLEND32_MULTIPLY;
+    if(blendfp == blend_half32) return OBOR_BLEND32_HALF;
+    return OBOR_BLEND32_NONE;
+}
 /////////////////////////////////////////////////////////////////////////////
 
 
@@ -144,6 +162,7 @@ static void putsprite_blend_(
     unsigned (*blendfp)(unsigned, unsigned)
 )
 {
+    int op = blend32_row_op(blendfp);
     for(; h > 0; h--, dest += screenwidth)
     {
         register int lx = x;
@@ -183,6 +202,13 @@ static void putsprite_blend_(
             {
                 count = xmax - lx;
             }
+            if(op)
+            {
+                obor_blend32_row_x8(op, (uint32_t *)dest + lx, data, (const uint32_t *)palette, count, 0);
+                lx += count;
+                data += count;
+                continue;
+            }
             for(; count > 0; count--, lx++)
             {
                 dest[lx] = blendfp(palette[*data++], dest[lx]);
@@ -196,6 +222,7 @@ static void putsprite_blend_flip_(
     unsigned (*blendfp)(unsigned, unsigned)
 )
 {
+    int op = blend32_row_op(blendfp);
     for(; h > 0; h--, dest += screenwidth)
     {
         register int lx = x;
@@ -234,6 +261,13 @@ static void putsprite_blend_flip_(
             if((lx - count) < xmin)
             {
                 count = lx - xmin;
+            }
+            if(op)
+            {
+                obor_blend32_row_x8_flip(op, (uint32_t *)dest + lx - count, data, (const uint32_t *)palette, count);
+                lx -= count;
+                data += count;
+                continue;
             }
             for(; count > 0; count--)
             {
