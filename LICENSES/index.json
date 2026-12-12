@@ -509,5 +509,12 @@
     "scope": "MurmurHash3 x64_128 in src/glue/anybor_imohash.h",
     "sha256": "0b8dbbc917ae625ffd6870fc079056303bf0b4e7b8b42eb0af9f3ab982ab23ad",
     "source": "https://github.com/PeterScott/murmur3/tree/dae94be0c0f54a399d23ea6cbe54bca5a4e93ce4"
+  },
+  {
+    "file": "LICENSES/REG-Linux-BSD-3-Clause.txt",
+    "license": "BSD-3-Clause",
+    "scope": "REG-Linux contributions: src/port/libretro/anybor_musl_compat.h and src/port/libretro/anybor_libco_arm.inc",
+    "sha256": "9c099e8df8914c8281da7465f1338f2488910d7bd5d30929bd1145326bc9a3da",
+    "source": "https://github.com/REG-Linux/AnyBOR-libretro"
   }
 ]
