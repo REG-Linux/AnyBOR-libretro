@@ -81,6 +81,34 @@ dependencies retain their own licenses. The combined core includes OpenBOR 3400,
 whose license requires prior written permission for sale of the combined sources
 or binaries. See [licensing and redistribution](LICENSES.md) for the full scope.
 
+## REG-Linux fork
+
+This fork builds the core for [REG Linux](https://github.com/REG-Linux) and
+follows retrodiv's upstream. It adds:
+
+- **musl and 32-bit ARM:** the engines build and link on musl Linux, and
+  `linux-armhf` targets 32-bit ARM hard-float with its own libco coroutines.
+  On arm64, the module stays inside a 39-bit user address space.
+- **Build numbers in file names:** a bracketed number of 3000 or more, such as
+  `[6391]`, selects that build. Older builds are written `[Build 2810]`.
+- **Missing player slots:** script reads of a player beyond the last slot
+  return empty and writes are ignored, so scripts that loop past the last
+  player keep running.
+- **Faster true-color blending:** in games drawn at 32 bits per pixel, screen,
+  multiply and half blends of sprites, screens and water rows run through row
+  kernels in every engine, with NEON on 32-bit and 64-bit ARM and SSE2 on x86.
+  Each pixel matches the original blend. Other CPUs keep the original
+  per-pixel blend, which plain C does not beat.
+- **RAM reserve:** on Linux the core leaves 1/16 of RAM to the system, between
+  32 and 128 MB, instead of a fixed 128 MB, so larger games fit on 512 MB
+  devices.
+- **Frame timing:** with `OBOR_FRAME_TIMING=1` set, the core prints to stderr
+  every 300 frames how long logic, sprites by blend mode, screens and the
+  frontend took.
+
+REG-Linux contributions are BSD-3-Clause; [LICENSES.md](LICENSES.md) lists the
+files. Report problems with these changes in this fork's issue tracker.
+
 ## Content
 
 Load a `.pak`, an unpacked game's `data/models.txt`, a ZIP, or a `.anybor`
@@ -153,6 +181,9 @@ NUMPROC=4 make                   # native Linux x86-64, ARM64 or RISC-V64
 make platform=win64              # MinGW-w64 x86-64 cross toolchain
 make TARGET=linux-aarch64        # GNU ARM64 cross toolchain
 make TARGET=linux-riscv64        # GNU RISC-V64 LP64D cross toolchain
+make TARGET=linux-armhf          # GNU 32-bit ARM hard-float cross toolchain
+CC=arm-linux-musleabihf-gcc CXX=arm-linux-musleabihf-g++ \
+  CONFIGURE_HOST=arm-linux-musleabihf make TARGET=linux-armhf  # musl
 make TARGET=linux-aarch64 GLIBC_MAX=2.38  # optional GNU/Linux ABI ceiling
 ANDROID_NDK=/path/to/ndk make platform=android
 make platform=osx                # native macOS, x86-64 or ARM64
