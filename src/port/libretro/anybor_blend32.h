@@ -8,7 +8,8 @@
  * loads; on small-cache ARM cores (Cortex-A7) that dominates fog and shadow
  * layers. These kernels use the formulas the tables are built from, so the
  * result is bit-identical: bytes 0-2 blended, byte 3 cleared, as _color()
- * leaves it. NEON or SSE2 handles four pixels at a time.
+ * leaves it. NEON or SSE2 handles four pixels at a time; transparent
+ * pixels are masked within each group of four.
  *
  * Little-endian SIMD only: without either, plain C loses to the tables on
  * fast cores, so callers keep the per-pixel path.
@@ -17,6 +18,7 @@
 #define ANYBOR_BLEND32_H
 
 #include <stdint.h>
+#include <string.h>
 
 #if (defined(__ARM_NEON) || defined(__ARM_NEON__)) && \
     (!defined(__BYTE_ORDER__) || __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
@@ -37,9 +39,6 @@
 
 enum { OBOR_BLEND32_NONE, OBOR_BLEND32_SCREEN, OBOR_BLEND32_MULTIPLY,
        OBOR_BLEND32_HALF };
-
-/* Longest gathered run handed to a row kernel at once. */
-#define OBOR_BLEND32_CHUNK 64
 
 static inline uint32_t obor_blend32_channel(int op, uint32_t s, uint32_t d)
 {
@@ -143,29 +142,105 @@ static inline void obor_blend32_row(int op, uint32_t *dst, const uint32_t *src,
             dst[i] = obor_blend32_pixel(op, src[i], dst[i]);
 }
 
+/* Lane mask, all ones where the index byte is 0 (four index bytes). */
+#if OBOR_BLEND32_NEON
+static inline uint32x4_t obor_blend32_clear4(uint32_t index4)
+{
+    uint16x8_t w = vmovl_u8(vreinterpret_u8_u32(vdup_n_u32(index4)));
+    return vceqq_u32(vmovl_u16(vget_low_u16(w)), vdupq_n_u32(0));
+}
+#elif OBOR_BLEND32_SSE2
+static inline __m128i obor_blend32_clear4(uint32_t index4)
+{
+    const __m128i zero = _mm_setzero_si128();
+    __m128i w = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)index4), zero);
+    return _mm_cmpeq_epi32(_mm_unpacklo_epi16(w, zero), zero);
+}
+#endif
+
+/* Four destination pixels: blend s in, keep d where clear is set. The
+ * colours go to the vector lanes straight from memory or registers, with
+ * no scalar stores read back (the Cortex-A7 stalls on that). */
+#if OBOR_BLEND32_NEON
+static inline void obor_blend32_put4(int op, uint32_t *dst, uint32x4_t s,
+                                     uint32x4_t clear)
+{
+    uint32x4_t d = vld1q_u32(dst);
+    uint32x4_t r = vreinterpretq_u32_u8(obor_blend32_neon(
+        op, vreinterpretq_u8_u32(s), vreinterpretq_u8_u32(d)));
+    vst1q_u32(dst, vbslq_u32(clear, d, vandq_u32(r, vdupq_n_u32(0x00FFFFFFu))));
+}
+#elif OBOR_BLEND32_SSE2
+static inline void obor_blend32_put4(int op, uint32_t *dst, __m128i s,
+                                     __m128i clear)
+{
+    __m128i d = _mm_loadu_si128((const __m128i *)dst);
+    __m128i r = _mm_and_si128(obor_blend32_sse2(op, s, d), _mm_set1_epi32(0x00FFFFFF));
+    _mm_storeu_si128((__m128i *)dst,
+                     _mm_or_si128(_mm_and_si128(clear, d), _mm_andnot_si128(clear, r)));
+}
+#endif
+
+static inline uint32_t obor_blend32_load4(const unsigned char *p)
+{
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+
 /* dst[i] = blend(palette[index[i]], dst[i]); key skips index 0. */
 static inline void obor_blend32_row_x8(int op, uint32_t *dst,
                                        const unsigned char *index,
                                        const uint32_t *palette, int n, int key)
 {
-    uint32_t tmp[OBOR_BLEND32_CHUNK];
-    while (n > 0) {
-        int run = 0, skip = 0;
-        if (key)
-            while (skip < n && !index[skip])
-                ++skip;
-        dst += skip;
-        index += skip;
-        n -= skip;
-        while (run < n && run < OBOR_BLEND32_CHUNK && (!key || index[run])) {
-            tmp[run] = palette[index[run]];
-            ++run;
-        }
-        obor_blend32_row(op, dst, tmp, run, 0);
-        dst += run;
-        index += run;
-        n -= run;
+    int i = 0;
+#if OBOR_BLEND32_ROWS
+    for (; i + 4 <= n; i += 4) {
+        uint32_t k4 = obor_blend32_load4(index + i);
+        if (key && !k4)
+            continue;
+#if OBOR_BLEND32_NEON
+        uint32x4_t s = vld1q_dup_u32(palette + index[i]);
+        s = vld1q_lane_u32(palette + index[i + 1], s, 1);
+        s = vld1q_lane_u32(palette + index[i + 2], s, 2);
+        s = vld1q_lane_u32(palette + index[i + 3], s, 3);
+        obor_blend32_put4(op, dst + i, s,
+                          key ? obor_blend32_clear4(k4) : vdupq_n_u32(0));
+#else
+        __m128i s = _mm_set_epi32((int)palette[index[i + 3]], (int)palette[index[i + 2]],
+                                  (int)palette[index[i + 1]], (int)palette[index[i]]);
+        obor_blend32_put4(op, dst + i, s,
+                          key ? obor_blend32_clear4(k4) : _mm_setzero_si128());
+#endif
     }
+#endif
+    for (; i < n; ++i)
+        if (!key || index[i])
+            dst[i] = obor_blend32_pixel(op, palette[index[i]], dst[i]);
+}
+
+/* dst[i] = blend(fill, dst[i]) where index[i] is not 0: a filled sprite
+ * (shadows) needs no palette lookup at all. */
+static inline void obor_blend32_row_fill(int op, uint32_t *dst,
+                                         const unsigned char *index,
+                                         uint32_t fill, int n)
+{
+    int i = 0;
+#if OBOR_BLEND32_NEON
+    const uint32x4_t s = vdupq_n_u32(fill);
+#elif OBOR_BLEND32_SSE2
+    const __m128i s = _mm_set1_epi32((int)fill);
+#endif
+#if OBOR_BLEND32_ROWS
+    for (; i + 4 <= n; i += 4) {
+        uint32_t k4 = obor_blend32_load4(index + i);
+        if (k4)
+            obor_blend32_put4(op, dst + i, s, obor_blend32_clear4(k4));
+    }
+#endif
+    for (; i < n; ++i)
+        if (index[i])
+            dst[i] = obor_blend32_pixel(op, fill, dst[i]);
 }
 
 /* Mirrored source: dst[n-1-k] = blend(palette[index[k]], dst[n-1-k]). */
@@ -173,16 +248,26 @@ static inline void obor_blend32_row_x8_flip(int op, uint32_t *dst,
                                             const unsigned char *index,
                                             const uint32_t *palette, int n)
 {
-    uint32_t tmp[OBOR_BLEND32_CHUNK];
-    while (n > 0) {
-        int run = n < OBOR_BLEND32_CHUNK ? n : OBOR_BLEND32_CHUNK;
-        /* The last `run` destination pixels take the first `run` indexes. */
-        for (int k = 0; k < run; ++k)
-            tmp[run - 1 - k] = palette[index[k]];
-        obor_blend32_row(op, dst + n - run, tmp, run, 0);
-        index += run;
-        n -= run;
+    int j = 0;
+#if OBOR_BLEND32_ROWS
+    /* Destination pixels j..j+3 take indexes n-1-j down to n-4-j. */
+    for (; j + 4 <= n; j += 4) {
+        const unsigned char *x = index + n - 1 - j;
+#if OBOR_BLEND32_NEON
+        uint32x4_t s = vld1q_dup_u32(palette + x[0]);
+        s = vld1q_lane_u32(palette + x[-1], s, 1);
+        s = vld1q_lane_u32(palette + x[-2], s, 2);
+        s = vld1q_lane_u32(palette + x[-3], s, 3);
+        obor_blend32_put4(op, dst + j, s, vdupq_n_u32(0));
+#else
+        __m128i s = _mm_set_epi32((int)palette[x[-3]], (int)palette[x[-2]],
+                                  (int)palette[x[-1]], (int)palette[x[0]]);
+        obor_blend32_put4(op, dst + j, s, _mm_setzero_si128());
+#endif
     }
+#endif
+    for (; j < n; ++j)
+        dst[j] = obor_blend32_pixel(op, palette[index[n - 1 - j]], dst[j]);
 }
 
 #endif

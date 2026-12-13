@@ -1551,7 +1551,11 @@ void gfx_draw_scale(s_screen *dest, gfx_entry *src, int x, int y, int centerx, i
             }
             {
                 unsigned *row = (unsigned *)ptr_dest + (j >> 8) * trans_dw + (endx >> 8) - n;
-                if(op)
+                if(op && fillcolor)
+                {
+                    obor_blend32_row_fill(op, (uint32_t *)row, scale_index, fillcolor, n);
+                }
+                else if(op)
                 {
                     obor_blend32_row_x8(op, (uint32_t *)row, scale_index, (const uint32_t *)palette, n, 1);
                 }

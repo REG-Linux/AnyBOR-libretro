@@ -1876,7 +1876,10 @@ result, with NEON on ARM and SSE2 on x86 handling four pixels at a time.
 Without either, and for other blend modes, tints and channel blends, the
 per-pixel path remains. Scaled sprites, shadows included, decode each source
 row once instead of rescanning it for every pixel, then copy or blend the row
-with the same fixed-point stepping.
+with the same stepping as the pixel loop. Palette colors are loaded straight
+into the vector lanes, transparent pixels are masked rather than splitting the
+row, and a filled sprite such as a shadow blends its one color without any
+palette lookup.
 
 ## Screen blend bounds
 

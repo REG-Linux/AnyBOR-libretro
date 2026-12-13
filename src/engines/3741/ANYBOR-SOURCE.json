@@ -464,7 +464,7 @@
       "upstream_sha256": "3d6178293aaec327311528ab0ada0b8cad4443d4c703803a05b189105c86e861"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "ed0e24460b5cbc09e82fcefc46f7258e46ecc5aced623265ffaf66b61afc4fd2",
+      "distributed_sha256": "bf305d3e0530eb962edf1f483b38ccc07b1f5e1b16f362a5596242bc1d7f1c67",
       "modified": true,
       "summary": "Provide ordinary external C linkage for the native transform helpers and remove discarded comma reads without changing raster calculations. Resolve palette blend tables within the selected profile's native domain, retaining missing-table fallback. Preserve each profile's indexed remap, fill and blend precedence. Test source transparency before fill replacement. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
       "topics": [

@@ -580,7 +580,7 @@
       "upstream_sha256": "3d6178293aaec327311528ab0ada0b8cad4443d4c703803a05b189105c86e861"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "0346a597636d20a9d16df0df80d2bf6b033b8d2b74e007a695d9240337f9ecba",
+      "distributed_sha256": "6c8529339d901405d0e88a147f987835dac96098c0a76d3c52745c4eedbc0139",
       "modified": true,
       "source_import": {
         "build": "3451",

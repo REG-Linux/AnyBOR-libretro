@@ -673,6 +673,11 @@ static void scale_put_row(unsigned *right, int n, int op, const unsigned *palett
     {
         scale_rev[n - 1 - k] = scale_index[k];
     }
+    if(op && palette == scale_fill)
+    {
+        obor_blend32_row_fill(op, (uint32_t *)row, scale_rev, scale_fill[0], n);
+        return;
+    }
     if(op)
     {
         obor_blend32_row_x8(op, (uint32_t *)row, scale_rev, (const uint32_t *)palette, n, 1);

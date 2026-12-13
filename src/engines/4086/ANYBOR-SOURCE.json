@@ -498,7 +498,7 @@
       "upstream_sha256": "4624981f1b2a45faad0a9781e4ced590e3d5041007e0a0acba8c9d463c2657a0"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "b4aec2c06aeeedbc12d01be873f674444274bc1ce0bbbf347c699d84d4585ca4",
+      "distributed_sha256": "4e672309abf5228dc7e73c62d987f75c367bb1cd07d2ec908cc74f55e5836de8",
       "modified": true,
       "summary": "Drop comma expressions that read the variables they were meant to declare. Select native water-drawing log emission by profile. Preserve native integer or floating rotation storage by profile, with unchanged slot size and typed script, parser, mirror, copy and raster access. Bound integer rotation results and initial trigonometric table indices. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
       "topics": [
