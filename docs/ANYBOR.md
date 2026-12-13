@@ -419,7 +419,6 @@ Paths below are relative to the frontend's **Save Files** directory:
 | `AnyBOR-cache/zipcache/` | Cached extraction of ZIP content. |
 | `AnyBOR-cache/input-<8-hex>/` | Prepared PACKs keyed by source and recipe. |
 | `AnyBOR-cache/files-<16-hex>/` | Prepared loose game files keyed by ZIP, game root and recipe. |
-| `anybor-license-notices.txt` | The complete notice dossier embedded in the loaded core; attempted in this directory when content is loaded. |
 
 The three cleanup options share **Development** with Content Override Directives. Turn both cache options **Off** to retain and reuse
 cache files across sessions. Restart keeps the currently loaded cache available;

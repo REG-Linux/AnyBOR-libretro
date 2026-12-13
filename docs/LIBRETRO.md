@@ -11,7 +11,7 @@ Dependency sources are included; these build commands perform no downloads.
 The metadata file `anybor_libretro.info` identifies the combined core as
 `Non-commercial`, reflecting the no-sale clauses of the included OpenBOR
 3400 snapshot. Its exact terms and the other component licenses accompany
-the core in `LICENSES.md`, `LICENSES/` and the embedded `NOTICE.txt` dossier.
+the core in `LICENSES.md`, `LICENSES/` and the `NOTICE.txt` dossier.
 
 The libretro project maintains Core Updater availability and accepts the
 repository into its infrastructure separately. The included metadata is

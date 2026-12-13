@@ -105,6 +105,10 @@ follows retrodiv's upstream. It adds:
 - **Frame timing:** with `OBOR_FRAME_TIMING=1` set, the core prints to stderr
   every 300 frames how long logic, sprites by blend mode, screens and the
   frontend took.
+- **Smaller core:** the licence dossier and the 3200x1800 loading artwork are
+  no longer embedded, about 2.2 MB less. `NOTICE.txt` ships beside the core.
+  A 960x540 loading image is added, and other sizes are resized from it or
+  from the 640x480 one, whichever aspect ratio is closer.
 
 REG-Linux contributions are BSD-3-Clause; [LICENSES.md](LICENSES.md) lists the
 files. Report problems with these changes in this fork's issue tracker.
@@ -170,8 +174,8 @@ x86-64. A current Python release is recommended; 3.5 compatibility supports
 older libretro build images. Configure scripts are included; autoreconf is
 not required.
 
-Preparation artwork has one source PNG. Builds derive three native-size
-backgrounds with Lanczos3 on the host; install Pillow for that host's Python
+Preparation artwork has one source PNG, which is not embedded. Builds derive
+four native-size backgrounds with Lanczos3 on the host; install Pillow for that host's Python
 interpreter when changing the master image or its generator. Unchanged builds
 can use the included generated data after validating both input hashes, so
 Pillow is not a runtime dependency or required on older build images.
@@ -288,12 +292,10 @@ replace engine or dependency licenses. Read [LICENSES.md](LICENSES.md).
 
 `make release` packages the exact binary with its license dossier, build
 receipt and matching sources in a `source.tar.gz`. `PACKAGE.json` records the
-binary and source-archive hashes. The complete dossier is also embedded in every core library; when content is
-loaded, the core attempts to write it as `anybor-license-notices.txt` in the
-frontend's save directory. This preserves access to notices
-when an updater transports a bare DLL/SO. `NOTICE.txt` is the same dossier
-in readable form. Redistributors should include that file and `LICENSES/`
-with their downloads.
+binary and source-archive hashes. The core library does not embed the
+dossier: `NOTICE.txt` holds it in readable form. Redistributors should
+include that file and `LICENSES/` with their downloads or install them
+beside the core.
 
 The original diagnostic fixture generator and native smoke test are described
 in [docs/TESTING.md](docs/TESTING.md).

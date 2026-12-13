@@ -143,14 +143,15 @@ done:
     return result;
 }
 
-/* Decode only the selected asset. Discard the master RGB buffer after the
- * resize; the framebuffer lasts until native video takes over. No resized
+/* Decode only the selected asset; other sizes resize 640x480 or 960x540,
+ * whichever aspect is closer. Discard its RGB buffer after the resize; the framebuffer lasts until native video takes over. No resized
  * image or image identity is written to the filesystem. */
 static uint32_t *obor_loading_create(int width, int height)
 {
     if (width <= 0 || height <= 0 || width > 4096 || height > 4096) return NULL;
-    const obor_loading_asset *asset = &obor_loading_assets[3];
-    for (unsigned i = 0; i < 3; ++i)
+    /* 14:9 lies between 4:3 and 16:9 */
+    const obor_loading_asset *asset = &obor_loading_assets[(int64_t)width * 9 < (int64_t)height * 14 ? 2 : 3];
+    for (unsigned i = 0; i < 4; ++i)
         if (width == obor_loading_assets[i].width && height == obor_loading_assets[i].height)
             asset = &obor_loading_assets[i];
     mz_ulong bytes = (mz_ulong)asset->width * asset->height * 3;

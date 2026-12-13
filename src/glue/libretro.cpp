@@ -31,7 +31,6 @@
 #include "anybor_build_identity.h"
 #include "anybor_runtime.h"
 #include "anybor_engine_resources.h"
-#include "anybor_notices.h"
 #include "anybor_crt.h"
 #include "anybor_error_screen.h"
 #include "anybor_loading_screen.h"
@@ -3472,24 +3471,6 @@ __attribute__((destructor)) static void glue_module_unload(void)
     }
 }
 
-/* A reference to this documentation keeps it in stripped core binaries. */
-static void write_license_documentation(void)
-{
-    char path[1200];
-    int n = snprintf(path, sizeof(path), "%s/anybor-license-notices.txt", g_save_dir);
-    if (!g_save_dir[0] || n < 0 || (size_t)n >= sizeof(path))
-        return;
-    FILE *fp = obor_fopen(path, "wb");
-    if (!fp)
-        return;
-    size_t size = sizeof(obor_license_text) - 1;
-    bool ok = fwrite(obor_license_text, 1, size, fp) == size;
-    if (fclose(fp) != 0)
-        ok = false;
-    if (!ok && log_cb)
-        log_cb(RETRO_LOG_WARN, "[OpenBOR] Could not finish writing the license documentation.\n");
-}
-
 static bool finish_load_game(void);
 
 static bool load_game(const struct retro_game_info *info, bool retry, bool prepare_only = false)
@@ -3724,7 +3705,6 @@ static bool finish_load_game(void)
     if (!g_raw)
         obor_padmap_apply(env_cb, g_pak_path, &g_content_choice.controls);
 
-    write_license_documentation();
     obor_dbg("load_game: booted OK (%dx%d)", g_width, g_height);
     g_booted = true;
 

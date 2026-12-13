@@ -11,10 +11,12 @@ artwork for a progress indicator. The OpenBOR name identifies the underlying
 engine. AnyBOR is an independent adaptation; no upstream endorsement is claimed.
 The accompanying `LICENSE` preserves the upstream terms and notices.
 
-The build derives 320x240, 480x272 and 640x480 backgrounds from this master
+The build derives 320x240, 480x272, 640x480 and 960x540 backgrounds from this master
 with centred cover cropping and Lanczos3 filtering. These embedded versions
-are used directly at matching native resolutions. Other sizes use the master
-with centred cover cropping and antialiased Lanczos3 filtering at runtime.
+are used directly at matching native resolutions. The master itself is not
+embedded: other sizes resize the 640x480 or 960x540 version, whichever
+aspect ratio is closer, with centred cover cropping and antialiased Lanczos3
+filtering at runtime.
 Runtime resizes exist only in memory until native video takes over; they are
 not cached or written to disk.
 

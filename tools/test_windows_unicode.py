@@ -77,7 +77,6 @@ def main():
             profile = save / 'AnyBOR' / (game or path.stem) / '6412'
             assert (profile / 'Saves').is_dir(), log
             assert (profile / 'Logs' / 'OpenBorLog.txt').is_file(), log
-            assert (save / 'anybor-license-notices.txt').is_file(), log
             return log
 
         run(pak)

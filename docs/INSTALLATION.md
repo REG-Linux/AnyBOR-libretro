@@ -17,7 +17,6 @@ necessarily literal folders called `system` and `saves`.
 | In-game saves, settings and logs | `AnyBOR/<game>/<engine>/` below the frontend save directory |
 | ZIP extraction cache | `AnyBOR-cache/zipcache/` below the frontend save directory |
 | Prepared content cache | `AnyBOR-cache/input-<8-hex>/` for PACKs and `AnyBOR-cache/files-<16-hex>/` for loose games below the frontend save directory |
-| License dossier | `anybor-license-notices.txt`, attempted in the frontend save directory when content is loaded |
 
 If the frontend sorts saves by core name, it can add its own outer core
 folder, producing a path such as `saves/AnyBOR/AnyBOR/<game>/<engine>/`. Frontend

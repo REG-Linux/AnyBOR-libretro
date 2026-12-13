@@ -67,13 +67,10 @@ identify the replaced implementations without reproducing or relicensing that co
 
 The `LICENSES/` directory and its checksummed `index.json` preserve the exact
 component notices. `NOTICE.txt` assembles that documentation, including
-individual source-header notices. It is embedded verbatim in every release
-DLL/SO, including stripped cores delivered as a single file by an updater.
-On loading content the core attempts to write `anybor-license-notices.txt` in the
-frontend's save directory; the write is best-effort.
-Release ZIPs include the dossier as ordinary files.
-Retain the dossier when redistributing either form; do not remove the embedded
-documentation when producing a bare core.
+individual source-header notices. The core binary does not embed it.
+Release ZIPs include the dossier as ordinary files; distributions ship it
+beside the core, for example in their licence directory. Retain the dossier
+whenever the core is redistributed.
 
 Compiler runtime notices are included separately. GNU runtime components use
 GPL-3.0 with the GCC Runtime Library Exception where their headers provide
@@ -100,5 +97,4 @@ libarchive's RAR5 reader retains the BSD terms in `LICENSES/libarchive.txt` and
 its individual source headers in `LICENSES/Embedded-source-notices.txt`.
 BLAKE2 reference helpers use their offered CC0-1.0 option; the complete text is
 in `LICENSES/CC0-1.0.txt`. Build-support notices and exceptions remain in their
-source files. The runtime license dossier is embedded in the core and included
-with release packages.
+source files. The license dossier is included with release packages.

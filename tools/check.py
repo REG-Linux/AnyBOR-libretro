@@ -344,8 +344,6 @@ def main():
     args = parser.parse_args()
     check_sources()
     if args.binary:
-        release.verify_notices(Path(args.binary))
-        print("Matching notices embedded in binary: OK")
         check_binary(args.binary, args.target, system_deps=args.system_deps)
     if not args.sources_only:
         primitives()
