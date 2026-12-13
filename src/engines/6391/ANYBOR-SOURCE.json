@@ -446,9 +446,9 @@
       "upstream_sha256": "fb2a7b1c0ab1c19182644e9b11448778cd3acb3310e428b3ee4e527f6c048b53"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "ff8b8efd80ea0c891707bedf412535c7a9e0430de5b8b1c064cd41ac69e0780a",
+      "distributed_sha256": "b5f72a914b6c748c51e48aa2edaaae460525e63cce8e612392bdda614a34e07a",
       "modified": true,
-      "summary": "Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path.",
+      "summary": "Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
       "topics": [
         "blend-row-kernels"
       ],

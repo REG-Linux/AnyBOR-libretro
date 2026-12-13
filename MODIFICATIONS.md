@@ -1873,8 +1873,10 @@ True-color screen, multiply and half blends of whole rows run through shared
 row kernels instead of one blend call per pixel. The kernels use the formulas
 the optional blend tables are built from, so every pixel matches the native
 result, with NEON on ARM and SSE2 on x86 handling four pixels at a time.
-Without either, and for other blend modes, tints, channel blends and fill
-colors, the per-pixel path remains.
+Without either, and for other blend modes, tints and channel blends, the
+per-pixel path remains. Scaled sprites, shadows included, decode each source
+row once instead of rescanning it for every pixel, then copy or blend the row
+with the same fixed-point stepping.
 
 ## Screen blend bounds
 

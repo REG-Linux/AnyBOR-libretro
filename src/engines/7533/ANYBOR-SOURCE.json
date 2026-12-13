@@ -440,9 +440,9 @@
       "upstream_sha256": "cc774c998f9a8cebf7b769910045f47a9c52bbb2380ad4f82668b1bd10178e6a"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "bf43287c08b2f8eef72cec5fbcb7140f8fb04ce159a3742316cd92a9355bb57e",
+      "distributed_sha256": "8d701e66ae30d3b3ab60d406c4d8f71d0d34573f2ab5225d7d139844c509ad60",
       "modified": true,
-      "summary": "Keep absent transform masks null during sprite seeks and traversal; retain native masked cursor positioning. Select native transformation flip and transparency flags by profile. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path.",
+      "summary": "Keep absent transform masks null during sprite seeks and traversal; retain native masked cursor positioning. Select native transformation flip and transparency flags by profile. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
       "topics": [
         "blend-row-kernels",
         "encoded-sprite-safety",

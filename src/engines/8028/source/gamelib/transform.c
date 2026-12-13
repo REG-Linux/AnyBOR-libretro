@@ -7,7 +7,9 @@
  * native masked cursor positioning.
  * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
  * blend whole 32-bit water rows with screen, multiply or half through the
- * shared row kernels, with results identical to the per-pixel path.
+ * shared row kernels, with results identical to the per-pixel path. Copy or
+ * blend scaled 32-bit sprite rows, shadows included, from each source row
+ * decoded once, with the pixel loop's stepping.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/8028.md
  * at the source repository root. Original notices follow below.
@@ -1339,6 +1341,37 @@ void gfx_draw_scale(s_screen *dest, gfx_entry *src, int x, int y, int centerx, i
 }
 #endif
 
+/* Scaled sprite rows (shadows, zoom) decoded once per source row and
+ * blended or copied a row at a time, with the pixel loop's own stepping. */
+#define SCALE_ROW_MAX 4096
+static unsigned char scale_row[SCALE_ROW_MAX], scale_index[SCALE_ROW_MAX];
+static unsigned scale_fill[256];
+
+/* One encoded sprite row as palette indices, 0 where transparent. */
+static void scale_decode_row(int y)
+{
+    int *linetab = ((int *)ptr_src) + y;
+    unsigned char *data = ((unsigned char *)linetab) + (*linetab);
+    int lx = 0, count;
+    memset(scale_row, 0, trans_sw);
+    while(lx < trans_sw)
+    {
+        count = *data++;
+        if(count == 0xFF)
+        {
+            break;
+        }
+        lx += count;
+        count = *data++;
+        if(lx < trans_sw)
+        {
+            memcpy(scale_row + lx, data, MIN(count, trans_sw - lx));
+        }
+        lx += count;
+        data += count;
+    }
+}
+
 #if 1
 //same as above, fix point version
 // scalex scaley flipy ...
@@ -1452,6 +1485,90 @@ void gfx_draw_scale(s_screen *dest, gfx_entry *src, int x, int y, int centerx, i
 
     //printf("=%d, %d, %lf, %lf, %lf, %lf, %lf, %lf\n ",x, y, w, h, osx, sy, dx, dy);
     // =64, 144, 44.000000, 36.500000, 43.000000, 0.000000, 38.000000, 143.000000
+
+    /* Whole rows when write_pixel() would only copy or blend a palette or
+     * fill colour; anything else takes the pixel loop below. */
+    int op = OBOR_BLEND32_NONE, copy = 0;
+    if(dpf == PIXEL_32 && spf == PIXEL_x8 && handle_src->screen->magic == sprite_magic && !ptr_src_mask &&
+       trans_sw <= SCALE_ROW_MAX && trans_dw <= SCALE_ROW_MAX && (fillcolor || table))
+    {
+        op = blend32_row_op(pfp32);
+        copy = !pfp32;
+    }
+    if(op || copy)
+    {
+        const unsigned *palette = (const unsigned *)table;
+        int row_sy = -1, n, k, sxi, syi;
+        if(fillcolor)
+        {
+            for(k = 0; k < 256; k++)
+            {
+                scale_fill[k] = fillcolor;
+            }
+            palette = scale_fill;
+        }
+        for(j = endy - 256; j >= beginy; j -= 256, sy += stepdy, dx -= shiftf)
+        {
+            if(dx >= xmax || dx + w <= xmin)
+            {
+                continue;
+            }
+            sx = osx;
+            beginx = dx < xmin ? xmin : dx;
+            if(dx + w > xmax)
+            {
+                endx = xmax;
+                sx += stepdx * (dx + w - xmax) >> 8;
+            }
+            else
+            {
+                endx = dx + w;
+            }
+            if(endx - 256 < beginx)
+            {
+                continue;
+            }
+            /* The pixel loop writes from (endx >> 8) - 1 leftwards. */
+            n = (endx - 256 - beginx) / 256 + 1;
+            syi = sy >> 8;
+            if(syi >= 0 && syi < trans_sh && syi != row_sy)
+            {
+                scale_decode_row(syi);
+                row_sy = syi;
+            }
+            for(k = 0; k < n; k++, sx += stepdx)
+            {
+                sxi = sx >> 8;
+                if(syi == row_sy && sxi >= 0 && sxi < trans_sw)
+                {
+                    scale_index[n - 1 - k] = scale_row[sxi];
+                }
+                else
+                {
+                    src_seek(sxi, syi);
+                    scale_index[n - 1 - k] = *cur_src;
+                }
+            }
+            {
+                unsigned *row = (unsigned *)ptr_dest + (j >> 8) * trans_dw + (endx >> 8) - n;
+                if(op)
+                {
+                    obor_blend32_row_x8(op, (uint32_t *)row, scale_index, (const uint32_t *)palette, n, 1);
+                }
+                else
+                {
+                    for(k = 0; k < n; k++)
+                    {
+                        if(scale_index[k])
+                        {
+                            row[k] = palette[scale_index[k]];
+                        }
+                    }
+                }
+            }
+        }
+        return;
+    }
 
 #define for1() \
 	for(j=endy-256; j>=beginy; j-=256, sy+=stepdy, dx -= shiftf){\
