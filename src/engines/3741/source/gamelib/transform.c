@@ -11,7 +11,9 @@
  * replacement.
  * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
  * blend whole 32-bit water rows with screen, multiply or half through the
- * shared row kernels, with results identical to the per-pixel path.
+ * shared row kernels, with results identical to the per-pixel path. Copy or
+ * blend scaled 32-bit sprite rows, shadows included, from each source row
+ * decoded once, with the pixel loop's stepping.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/3741.md
  * at the source repository root. Original notices follow below.
@@ -598,6 +600,75 @@ const float cos_table[] = //360
 #define _max(a,b) (((a)>(b))?(a):(b))
 #define _min(a,b) (((a)<(b))?(a):(b))
 
+/* Scaled sprite rows (shadows, zoom): each source row is decoded once and
+ * the destination row copied or blended at once, with the loop's own stepping. */
+#define SCALE_ROW_MAX 4096
+static unsigned char scale_row[SCALE_ROW_MAX], scale_index[SCALE_ROW_MAX], scale_rev[SCALE_ROW_MAX];
+static unsigned scale_fill[256];
+
+/* One encoded sprite row as palette indices, 0 where transparent. */
+static void scale_decode_row(const unsigned char *sprite_data, int y)
+{
+    const int *linetab = ((const int *)sprite_data) + y;
+    const unsigned char *data = ((const unsigned char *)linetab) + (*linetab);
+    int lx = 0, count;
+    memset(scale_row, 0, trans_sw);
+    while(lx < trans_sw)
+    {
+        count = *data++;
+        if(count == 0xFF)
+        {
+            break;
+        }
+        lx += count;
+        count = *data++;
+        if(lx < trans_sw)
+        {
+            memcpy(scale_row + lx, data, _min(count, trans_sw - lx));
+        }
+        lx += count;
+        data += count;
+    }
+}
+
+static const unsigned *scale_palette(unsigned fill, const unsigned char *tab)
+{
+    int k;
+    if(!fill)
+    {
+        return (const unsigned *)tab;
+    }
+    for(k = 0; k < 256; k++)
+    {
+        scale_fill[k] = fill;
+    }
+    return scale_fill;
+}
+
+/* scale_index[k] holds the pixel k places left of right. */
+static void scale_put_row(unsigned *right, int n, int op, const unsigned *palette)
+{
+    unsigned *row = right - (n - 1);
+    int k;
+    for(k = 0; k < n; k++)
+    {
+        scale_rev[n - 1 - k] = scale_index[k];
+    }
+    if(op)
+    {
+        obor_blend32_row_x8(op, (uint32_t *)row, scale_rev, (const uint32_t *)palette, n, 1);
+        return;
+    }
+    for(k = 0; k < n; k++)
+    {
+        if(scale_rev[k])
+        {
+            row[k] = palette[scale_rev[k]];
+        }
+    }
+}
+
+
 
 void gfx_draw_rotate(s_screen* dest, gfx_entry* src, int x, int y, int centerx, int centery, s_drawmethod* drawmethod)
 {
@@ -755,6 +826,16 @@ void gfx_draw_scale(s_screen *dest, gfx_entry* src, int x, int y, int centerx, i
 	//printf("=%d, %d, %lf, %lf, %lf, %lf, %lf, %lf\n ",x, y, w, h, osx, sy, dx, dy);
 	// =64, 144, 44.000000, 36.500000, 43.000000, 0.000000, 38.000000, 143.000000
 
+	/* Whole rows when write_pixel() would only copy or blend a palette or
+	 * fill colour; anything else takes the pixel loop. */
+	int op = OBOR_BLEND32_NONE, copy = 0, scale_y = -1;
+	const unsigned *palette = NULL;
+	if(dpf == PIXEL_32 && spf == PIXEL_x8 && obor_gfx_entry_type(handle_src) == gfx_sprite &&
+	   table && trans_sw <= SCALE_ROW_MAX && trans_dw <= SCALE_ROW_MAX){
+		op = blend32_row_op(pfp32);
+		copy = !pfp32;
+		palette = scale_palette(fillcolor, table);
+	}
 	for(j=endy-1; j>=beginy; j--, sy+=stepdy, dx -= shiftf){
 		if(dx>=trans_dw) continue;
 		if(dx+w<=0) continue;
@@ -768,6 +849,23 @@ void gfx_draw_scale(s_screen *dest, gfx_entry* src, int x, int y, int centerx, i
 			sx += stepdx*(dx+w-trans_dw);
 		} else endx = dx+w;
 		dest_seek(endx-1, j);
+		if((op || copy) && (int)sy >= 0 && (int)sy < trans_sh){
+			int n = 0, sxi, syi = (int)sy;
+			if(syi != scale_y){
+				scale_decode_row(ptr_src, syi);
+				scale_y = syi;
+			}
+			for(i=endx-1; i>=beginx; i--, sx+=stepdx){
+				sxi = (int)sx;
+				if(sxi >= 0 && sxi < trans_sw) scale_index[n++] = scale_row[sxi];
+				else {
+					src_seek(sxi, syi);
+					scale_index[n++] = cur_src ? *cur_src : 0;
+				}
+			}
+			if(n) scale_put_row((unsigned*)cur_dest, n, op, palette);
+			continue;
+		}
 		for(i=endx-1; i>=beginx; i--, sx+=stepdx){
 			//draw_pixel_gfx(dest, src, i, j, (int)sx, (int)sy);
 			src_seek((int)sx, (int)sy);

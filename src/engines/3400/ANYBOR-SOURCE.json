@@ -580,7 +580,7 @@
       "upstream_sha256": "3d6178293aaec327311528ab0ada0b8cad4443d4c703803a05b189105c86e861"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "d91ce6e87b126320d6f26d92048815afbb96271f1846e9b8e89c4f85a9c1bb00",
+      "distributed_sha256": "0346a597636d20a9d16df0df80d2bf6b033b8d2b74e007a695d9240337f9ecba",
       "modified": true,
       "source_import": {
         "build": "3451",
@@ -588,8 +588,9 @@
         "repository": "https://github.com/DCurrent/openbor",
         "sha256": "3143654abb1a2e6eb6deaed05e8eb0500b5697734adbdaf8fb066889fae086c2"
       },
-      "summary": "Restore the original inverse-transform renderer with profile-specific projection, triangle and water semantics; validate source and destination spans.",
+      "summary": "Restore the original inverse-transform renderer with profile-specific projection, triangle and water semantics; validate source and destination spans. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
       "topics": [
+        "blend-row-kernels",
         "logical-profile-compatibility",
         "record-dates-and-file-notices"
       ],

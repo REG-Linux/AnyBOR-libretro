@@ -476,9 +476,9 @@
       "upstream_sha256": "3d6178293aaec327311528ab0ada0b8cad4443d4c703803a05b189105c86e861"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "9e229541990bf4dd7346856428bfa98c7e2972277e826695c501a78554a67bf5",
+      "distributed_sha256": "18a00ef3191a33615556eef943c82e7c8bd0b4ef25efca1a24cea4e5ed5b96c9",
       "modified": true,
-      "summary": "Drop comma expressions that read the variables they were meant to declare. Share the original trigonometric tables and inverse-square-root calculation with the script engine. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path.",
+      "summary": "Drop comma expressions that read the variables they were meant to declare. Share the original trigonometric tables and inverse-square-root calculation with the script engine. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
       "topics": [
         "blend-row-kernels",
         "compiler-warning-cleanup",
