@@ -8,9 +8,10 @@
  * loads; on small-cache ARM cores (Cortex-A7) that dominates fog and shadow
  * layers. These kernels use the formulas the tables are built from, so the
  * result is bit-identical: bytes 0-2 blended, byte 3 cleared, as _color()
- * leaves it. NEON handles four pixels at a time where available.
+ * leaves it. NEON or SSE2 handles four pixels at a time.
  *
- * Little-endian only; callers keep the per-pixel path otherwise.
+ * Little-endian SIMD only: without either, plain C loses to the tables on
+ * fast cores, so callers keep the per-pixel path.
  */
 #ifndef ANYBOR_BLEND32_H
 #define ANYBOR_BLEND32_H
@@ -25,11 +26,14 @@
 #define OBOR_BLEND32_NEON 0
 #endif
 
-#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
-#define OBOR_BLEND32_ROWS 0
+#if !OBOR_BLEND32_NEON && defined(__SSE2__)
+#include <emmintrin.h>
+#define OBOR_BLEND32_SSE2 1
 #else
-#define OBOR_BLEND32_ROWS 1
+#define OBOR_BLEND32_SSE2 0
 #endif
+
+#define OBOR_BLEND32_ROWS (OBOR_BLEND32_NEON || OBOR_BLEND32_SSE2)
 
 enum { OBOR_BLEND32_NONE, OBOR_BLEND32_SCREEN, OBOR_BLEND32_MULTIPLY,
        OBOR_BLEND32_HALF };
@@ -80,6 +84,31 @@ static inline uint8x16_t obor_blend32_neon(int op, uint8x16_t s, uint8x16_t d)
 }
 #endif
 
+#if OBOR_BLEND32_SSE2
+static inline __m128i obor_blend32_sse2(int op, __m128i s, __m128i d)
+{
+    const __m128i zero = _mm_setzero_si128(), ones = _mm_set1_epi8(-1);
+    __m128i lo, hi;
+    if (op == OBOR_BLEND32_HALF) /* avg rounds up; drop the odd bit */
+        return _mm_sub_epi8(_mm_avg_epu8(s, d),
+                            _mm_and_si128(_mm_xor_si128(s, d), _mm_set1_epi8(1)));
+    if (op == OBOR_BLEND32_SCREEN) {
+        s = _mm_xor_si128(s, ones);
+        d = _mm_xor_si128(d, ones);
+    }
+    lo = _mm_mullo_epi16(_mm_unpacklo_epi8(s, zero), _mm_unpacklo_epi8(d, zero));
+    hi = _mm_mullo_epi16(_mm_unpackhi_epi8(s, zero), _mm_unpackhi_epi8(d, zero));
+    if (op == OBOR_BLEND32_SCREEN) {
+        const __m128i one = _mm_set1_epi16(1);
+        lo = _mm_add_epi16(_mm_add_epi16(lo, _mm_srli_epi16(lo, 8)), one);
+        hi = _mm_add_epi16(_mm_add_epi16(hi, _mm_srli_epi16(hi, 8)), one);
+        return _mm_xor_si128(_mm_packus_epi16(_mm_srli_epi16(lo, 8),
+                                              _mm_srli_epi16(hi, 8)), ones);
+    }
+    return _mm_packus_epi16(_mm_srli_epi16(lo, 8), _mm_srli_epi16(hi, 8));
+}
+#endif
+
 /* dst[i] = blend(src[i], dst[i]); key skips pixels whose source is 0. */
 static inline void obor_blend32_row(int op, uint32_t *dst, const uint32_t *src,
                                     int n, int key)
@@ -95,6 +124,18 @@ static inline void obor_blend32_row(int op, uint32_t *dst, const uint32_t *src,
         if (key)
             r = vbslq_u32(vceqq_u32(s, vdupq_n_u32(0)), d, r);
         vst1q_u32(dst + i, r);
+    }
+#elif OBOR_BLEND32_SSE2
+    const __m128i rgb = _mm_set1_epi32(0x00FFFFFF), zero = _mm_setzero_si128();
+    for (; i + 4 <= n; i += 4) {
+        __m128i s = _mm_loadu_si128((const __m128i *)(src + i));
+        __m128i d = _mm_loadu_si128((const __m128i *)(dst + i));
+        __m128i r = _mm_and_si128(obor_blend32_sse2(op, s, d), rgb);
+        if (key) {
+            __m128i k = _mm_cmpeq_epi32(s, zero);
+            r = _mm_or_si128(_mm_and_si128(k, d), _mm_andnot_si128(k, r));
+        }
+        _mm_storeu_si128((__m128i *)(dst + i), r);
     }
 #endif
     for (; i < n; ++i)

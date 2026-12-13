@@ -1872,8 +1872,9 @@ row exists. Points that would address pixels beyond the image are discarded.
 True-color screen, multiply and half blends of whole rows run through shared
 row kernels instead of one blend call per pixel. The kernels use the formulas
 the optional blend tables are built from, so every pixel matches the native
-result, with NEON handling four pixels at a time on ARM. Other blend modes,
-tints, channel blends and fill colors keep the per-pixel path.
+result, with NEON on ARM and SSE2 on x86 handling four pixels at a time.
+Without either, and for other blend modes, tints, channel blends and fill
+colors, the per-pixel path remains.
 
 ## Screen blend bounds
 
