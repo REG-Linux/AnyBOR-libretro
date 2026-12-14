@@ -12,10 +12,11 @@ extern char *obor_arena_base(void);
 static size_t obor_script32_target_variant_size(void)
 {
     /* The historical Darwin build uses i386. The ARM/RISC-V ports retain
-     * their 32-bit architecture's double alignment; Windows uses its ABI. */
+     * their 32-bit architecture's double alignment, as do MIPS o32 builds;
+     * Windows uses its ABI. */
 #if defined(__APPLE__)
     return 12;
-#elif defined(_WIN32) || defined(__arm__) || defined(__aarch64__) || defined(__arm64__) || defined(__riscv)
+#elif defined(_WIN32) || defined(__arm__) || defined(__aarch64__) || defined(__arm64__) || defined(__riscv) || defined(__mips__)
     return 16;
 #else
     return 12;

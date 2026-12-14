@@ -9,7 +9,7 @@
       "upstream_sha256": "fc53280baa67ef58e507cea648f8838fad9abe675fa098a5dc99dfe4ecd0e75c"
     },
     "Makefile.libretro": {
-      "distributed_sha256": "e7ce9ae7726b66483094246af700245a02613e31a5cb3fec9caaddf06c777ad1",
+      "distributed_sha256": "e732c7f07d46bc83219b0c89da7f4c22e24ff24f2f3db59f7d1d632d313ade24",
       "modified": true,
       "origin": "Project libretro build overlay",
       "summary": "Supply the shared libretro engine build and symbol-isolation rules.",
@@ -84,9 +84,9 @@
       "upstream_sha256": "19888c33f34b9cb80222de1439a1745461b8353d99ef40dc0a8184f081b45ed9"
     },
     "openborscript.c": {
-      "distributed_sha256": "90a452dd59a8ce047679e77ec9104cbe912fd4c20166796bcabcd2fb3266e7a2",
+      "distributed_sha256": "b3c3f6fa264f83ea8bb009b4b2ae87f2e68a021e2e865e3148a16fb8b5d1c0ea",
       "modified": true,
-      "summary": "Map constants from direct contiguous instructions; select fixed animation names, suffix resolution, player and AI-flag properties by profile; bound historical suffix reads and own complete script variable names through slot reuse and shutdown. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Compact compiler-only instruction records after resolving value ownership, preserving branch and export anchors, all mutable values and exactly-once pool cleanup. Select the native player, entity and level selectors, sort IDs, terrain commands, type constants and script math functions by profile. Select historical attack domains, environmental damage, camera and scroll behavior, model-save loading, weapon and idle order, nested scripts and numeric script selectors. Retain bounded storage, safe ownership and the selected rejected-value contracts. Validate coordinate query arguments and animation/frame indices; retain each profile's native coordinate extent and defined empty results outside it. Preserve source-defined argument counts, line capacities and script constants for each historical profile. Select each profile's native callback names, creation dispatch and post-compilation reset state. Preserve native script-owner initialization and capacity-collection boundaries, with safe handling of internal context labels. Retain shared interpreters through the last script reference while preserving independent variables, replacement and native callbacks. Track diagnostic comments independently so interpreter replacement can retain them. Resolve text-property names within the actual table bounds while preserving native numeric selectors. Reuse each text object's owned buffer when replacing its contents. Reject missing colourtable indices and keep selector arithmetic and table reads defined. Validate coordinate query arguments and animation/frame indices; retain each profile's native coordinate extent and defined empty results outside it. Use the declared staydown name-table length for lookup. Select historical level/text setter tolerance and pre-3826 empty-success unknown textual constants without changing later strict contracts. Select the original level runtime mapper before the getter repair in 3820 and setter repair in 3821, preserving literal preconversion, second-argument mutation and bounded dispatch through the variant's native integer union member. Preserve numeric model-cache selectors and diagnostics before name lookup begins, retaining bounded cache indices and native switch results. Transfer loaded stream buffers through aligned local outputs while preserving native record layout and results. Close owned input files after stream loading and on buffer allocation failure. Terminate fixed-cache stream line and argument results and preserve appended bytes with checked conversion and output allocation. Track initialized owned stream bytes independently of native size, bound cursor reads and preserve buffer-base append/save behavior and native slot policy. Preserve source-defined attack-property APIs, shared attack values, entity-query diagnostics, graphics-query results, numeric attack constants and omitted text lifetimes by profile. Group coordinate-index arithmetic before forming pointers into the graphics query's value table. Report a rewritten sprite file name to the sprite name index so that it starts again from the names the entries hold. Index script heap allocations by pointer so free() finds a node without scanning the heap list, and store arrays unnamed so removal does not scan one shared name bucket; ownership, allocation order and the shutdown dump are unchanged. Contributed by zanac (AnyBOR-libretro pull request 14). Hand freed script sprites and screens to the drawing queue's deferred release.",
+      "summary": "Map constants from direct contiguous instructions; select fixed animation names, suffix resolution, player and AI-flag properties by profile; bound historical suffix reads and own complete script variable names through slot reuse and shutdown. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Compact compiler-only instruction records after resolving value ownership, preserving branch and export anchors, all mutable values and exactly-once pool cleanup. Select the native player, entity and level selectors, sort IDs, terrain commands, type constants and script math functions by profile. Select historical attack domains, environmental damage, camera and scroll behavior, model-save loading, weapon and idle order, nested scripts and numeric script selectors. Retain bounded storage, safe ownership and the selected rejected-value contracts. Validate coordinate query arguments and animation/frame indices; retain each profile's native coordinate extent and defined empty results outside it. Preserve source-defined argument counts, line capacities and script constants for each historical profile. Select each profile's native callback names, creation dispatch and post-compilation reset state. Preserve native script-owner initialization and capacity-collection boundaries, with safe handling of internal context labels. Retain shared interpreters through the last script reference while preserving independent variables, replacement and native callbacks. Track diagnostic comments independently so interpreter replacement can retain them. Resolve text-property names within the actual table bounds while preserving native numeric selectors. Reuse each text object's owned buffer when replacing its contents. Reject missing colourtable indices and keep selector arithmetic and table reads defined. Validate coordinate query arguments and animation/frame indices; retain each profile's native coordinate extent and defined empty results outside it. Use the declared staydown name-table length for lookup. Select historical level/text setter tolerance and pre-3826 empty-success unknown textual constants without changing later strict contracts. Select the original level runtime mapper before the getter repair in 3820 and setter repair in 3821, preserving literal preconversion, second-argument mutation and bounded dispatch through the variant's native integer union member. Preserve numeric model-cache selectors and diagnostics before name lookup begins, retaining bounded cache indices and native switch results. Transfer loaded stream buffers through aligned local outputs while preserving native record layout and results. Close owned input files after stream loading and on buffer allocation failure. Terminate fixed-cache stream line and argument results and preserve appended bytes with checked conversion and output allocation. Track initialized owned stream bytes independently of native size, bound cursor reads and preserve buffer-base append/save behavior and native slot policy. Preserve source-defined attack-property APIs, shared attack values, entity-query diagnostics, graphics-query results, numeric attack constants and omitted text lifetimes by profile. Group coordinate-index arithmetic before forming pointers into the graphics query's value table. Report a rewritten sprite file name to the sprite name index so that it starts again from the names the entries hold. Index script heap allocations by pointer so free() finds a node without scanning the heap list, and store arrays unnamed so removal does not scan one shared name bucket; ownership, allocation order and the shutdown dump are unchanged. Contributed by zanac (AnyBOR-libretro pull request 14). Hand freed script sprites and screens to the drawing queue's deferred release. Read a missing player slot as empty and ignore writes to it, so scripts that loop past the last player keep running.",
       "topics": [
         "attack-query-input-bounds",
         "collision-selector-inputs",
@@ -390,10 +390,11 @@
       "upstream_sha256": "5b4ec8ffbc87c83146b448c5b116f0bce6dcb14c0651f7328444c43d7fe907cd"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "fd55fa705778d9d5c00114646baf8f2bc1b35513cb25ea469d780351e3497790",
+      "distributed_sha256": "4e1de9274ba282877bd99d30f37942a3f62fdcf850fa1ac264770120f88b8bb4",
       "modified": true,
-      "summary": "Look up the multiply blend table in place and test keyed rows eight pixels at a time, on the targets where each was measured; the drawn pixels are unchanged.",
+      "summary": "Look up the multiply blend table in place and test keyed rows eight pixels at a time, on the targets where each was measured; the drawn pixels are unchanged. Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "platform-integration",
         "record-dates-and-file-notices"
       ],
@@ -467,10 +468,11 @@
       "upstream_sha256": "80a8cd382e8589a3334b22c094071c5bb2b11fba569bd2ea40bba4f60b0e864e"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "103ba71544442297a9ba57bc4987f655a29f9301889944b1e79905f26c1c4927",
+      "distributed_sha256": "b966ccb339e8c7b23fe6f3e280e508f804757ca7bcf61851d436b936874c43a4",
       "modified": true,
-      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Look up the multiply blend table in place for sprites, on the targets where it was measured; the drawn pixels are unchanged.",
+      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Look up the multiply blend table in place for sprites, on the targets where it was measured; the drawn pixels are unchanged. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "encoded-sprite-safety",
         "platform-integration"
       ],
@@ -483,10 +485,11 @@
       "upstream_sha256": "3d6178293aaec327311528ab0ada0b8cad4443d4c703803a05b189105c86e861"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "ce76d6e621069b2e63595a296c826c2b31427db3cf20df633f03d1bd5a524116",
+      "distributed_sha256": "a79bfd46047e3e26ebfa169d442778946942a0f29162625ba0d0e9e97407b766",
       "modified": true,
-      "summary": "Drop comma expressions that read the variables they were meant to declare. Share the original trigonometric tables and inverse-square-root calculation with the script engine.",
+      "summary": "Drop comma expressions that read the variables they were meant to declare. Share the original trigonometric tables and inverse-square-root calculation with the script engine. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
       "topics": [
+        "blend-row-kernels",
         "compiler-warning-cleanup",
         "logical-profile-compatibility",
         "record-dates-and-file-notices"

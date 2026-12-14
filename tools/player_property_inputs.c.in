@@ -167,6 +167,14 @@ static void refusal(entry_fn fn,ScriptVariant **args,ScriptVariant **returned,in
     assert(fn(args,returned,count)==E_FAIL);
     assert(!memcmp(snapshot,player,sizeof(player)) && calls==weapon_calls);++cases;
 }
+/* A missing slot reads as empty and ignores writes, so scripts that loop past
+ * the last player keep running. */
+static void absent_slot(entry_fn fn,ScriptVariant **args,ScriptVariant **returned,int count)
+{
+    s_player snapshot[MAX_PLAYERS];memcpy(snapshot,player,sizeof(player));int calls=weapon_calls;
+    assert(fn(args,returned,count)==S_OK);
+    assert(!memcmp(snapshot,player,sizeof(player)) && calls==weapon_calls);++cases;
+}
 static void invalid_inputs(void)
 {
     const LONG bad[]={-1,INT_MIN,MAX_PLAYERS,INT_MAX};
@@ -174,7 +182,8 @@ static void invalid_inputs(void)
     for(int setter=0;setter<2;++setter)
     {
         reset(1);ScriptVariant i=integer(bad[k]),p=text("score"),v=integer(19),r={0},*out=&r;
-        ScriptVariant *args[]={&i,&p,&v};refusal(setter?openbor_changeplayerproperty:openbor_getplayerproperty,args,&out,setter?3:2);assert(!out);
+        ScriptVariant *args[]={&i,&p,&v};absent_slot(setter?openbor_changeplayerproperty:openbor_getplayerproperty,args,&out,setter?3:2);
+        if(setter)assert(!out);else assert(out==&r && r.vt==VT_EMPTY);
     }
     for(int setter=0;setter<2;++setter)
     for(int missing=0;missing<5;++missing)

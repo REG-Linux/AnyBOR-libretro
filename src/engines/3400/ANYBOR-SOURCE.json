@@ -9,7 +9,7 @@
       "upstream_sha256": "f3801b6b2e30b61eb1254d1fc98676dd28b21c124731833f78e853a47f09a9e0"
     },
     "Makefile.libretro": {
-      "distributed_sha256": "e7ce9ae7726b66483094246af700245a02613e31a5cb3fec9caaddf06c777ad1",
+      "distributed_sha256": "e732c7f07d46bc83219b0c89da7f4c22e24ff24f2f3db59f7d1d632d313ade24",
       "modified": true,
       "origin": "Project libretro build overlay",
       "summary": "Supply the shared libretro engine build and symbol-isolation rules.",
@@ -77,9 +77,9 @@
       "upstream_sha256": "47e3db32c70d173e16edf0dca15207a185d113cc09cca46685e6589c318bad23"
     },
     "openborscript.c": {
-      "distributed_sha256": "d7bfa981c6dd5c242d9895726834c2f2f7e3b9806a051e27e1d5c8b9129d67ff",
+      "distributed_sha256": "69c8fd43fbb31402d11cc71ead3a74b17f599ef355ad5142d8e5029e823f6300",
       "modified": true,
-      "summary": "Keep the dormant constant-lowering diagnostic compatible with the single-value instruction layout, map string constants from direct contiguous instruction storage, and own complete dynamically allocated script variable names through slot reuse and shutdown. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Compact compiler-only instruction records after resolving value ownership, preserving branch and export anchors, all mutable values and exactly-once pool cleanup. Retain shared interpreters through the last script reference while preserving independent variables, replacement and native callbacks. Resolve text-property names within the actual table bounds while preserving native numeric selectors. Reject missing colourtable indices and keep selector arithmetic and table reads defined. Use the declared staydown name-table length for lookup. Transfer loaded stream buffers through aligned local outputs while preserving native record layout and results. Close owned input files after stream loading and on buffer allocation failure. Terminate fixed-cache stream line and argument results and preserve appended bytes with checked conversion and output allocation. Track initialized owned stream bytes independently of native size, bound cursor reads and preserve buffer-base append/save behavior and native slot policy. Report a rewritten sprite file name to the sprite name index so that it starts again from the names the entries hold. Index script heap allocations by pointer so free() finds a node without scanning the heap list, and store arrays unnamed so removal does not scan one shared name bucket; ownership, allocation order and the shutdown dump are unchanged. Contributed by zanac (AnyBOR-libretro pull request 14). Hand freed script sprites and screens to the drawing queue's deferred release.",
+      "summary": "Keep the dormant constant-lowering diagnostic compatible with the single-value instruction layout, map string constants from direct contiguous instruction storage, and own complete dynamically allocated script variable names through slot reuse and shutdown. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Compact compiler-only instruction records after resolving value ownership, preserving branch and export anchors, all mutable values and exactly-once pool cleanup. Retain shared interpreters through the last script reference while preserving independent variables, replacement and native callbacks. Resolve text-property names within the actual table bounds while preserving native numeric selectors. Reject missing colourtable indices and keep selector arithmetic and table reads defined. Use the declared staydown name-table length for lookup. Transfer loaded stream buffers through aligned local outputs while preserving native record layout and results. Close owned input files after stream loading and on buffer allocation failure. Terminate fixed-cache stream line and argument results and preserve appended bytes with checked conversion and output allocation. Track initialized owned stream bytes independently of native size, bound cursor reads and preserve buffer-base append/save behavior and native slot policy. Report a rewritten sprite file name to the sprite name index so that it starts again from the names the entries hold. Index script heap allocations by pointer so free() finds a node without scanning the heap list, and store arrays unnamed so removal does not scan one shared name bucket; ownership, allocation order and the shutdown dump are unchanged. Contributed by zanac (AnyBOR-libretro pull request 14). Hand freed script sprites and screens to the drawing queue's deferred release. Read a missing player slot as empty and ignore writes to it, so scripts that loop past the last player keep running.",
       "topics": [
         "attack-query-input-bounds",
         "collision-selector-inputs",
@@ -449,10 +449,11 @@
       "upstream_sha256": "74e3e7de88b3f9c62a259e654a3a03b15a8ae23656ec92ded61dbfcb0f3e3955"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "07e2eca42da9fd0d15863671b6c55148283e26a474c771c75467b810ed0b14da",
+      "distributed_sha256": "0c00778aedc85e078711871f1bcca19fc29a76d4bf66c9bf35395e3d79672612",
       "modified": true,
-      "summary": "Preserve native water palette fallback, row sampling, copy-case capacity and blend ordering in indexed 32-bit output. Look up the multiply blend table in place and test keyed rows eight pixels at a time, on the targets where each was measured; the drawn pixels are unchanged.",
+      "summary": "Preserve native water palette fallback, row sampling, copy-case capacity and blend ordering in indexed 32-bit output. Look up the multiply blend table in place and test keyed rows eight pixels at a time, on the targets where each was measured; the drawn pixels are unchanged. Blend screen, multiply and half rows, water rows included, through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "logical-profile-compatibility",
         "platform-integration",
         "record-dates-and-file-notices"
@@ -533,10 +534,11 @@
       "upstream_sha256": "c72749c490ea0e8a3efc3e95ed275eb0f13757fe4b05d945b00944a4d08c4499"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "a5b4d1d908e2291cf1a05fbf8a481e8a74a6ce7bc4735dc631dd56964ffa6762",
+      "distributed_sha256": "23cc78c3b2546d07319f68a4e3d96a95e865327f67875b2531aa2c8803fc4385",
       "modified": true,
-      "summary": "Preserve each profile's scanline width order and shifted sprite clipping with its original 32-bit color and rotation tables. Select native inverse transforms, water sampling and palette composition by profile. Look up the multiply blend table in place for sprites, on the targets where it was measured; the drawn pixels are unchanged.",
+      "summary": "Preserve each profile's scanline width order and shifted sprite clipping with its original 32-bit color and rotation tables. Select native inverse transforms, water sampling and palette composition by profile. Look up the multiply blend table in place for sprites, on the targets where it was measured; the drawn pixels are unchanged. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "logical-profile-compatibility",
         "platform-integration",
         "record-dates-and-file-notices"
@@ -586,7 +588,7 @@
       "upstream_sha256": "3d6178293aaec327311528ab0ada0b8cad4443d4c703803a05b189105c86e861"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "d91ce6e87b126320d6f26d92048815afbb96271f1846e9b8e89c4f85a9c1bb00",
+      "distributed_sha256": "6c8529339d901405d0e88a147f987835dac96098c0a76d3c52745c4eedbc0139",
       "modified": true,
       "source_import": {
         "build": "3451",
@@ -594,8 +596,9 @@
         "repository": "https://github.com/DCurrent/openbor",
         "sha256": "3143654abb1a2e6eb6deaed05e8eb0500b5697734adbdaf8fb066889fae086c2"
       },
-      "summary": "Restore the original inverse-transform renderer with profile-specific projection, triangle and water semantics; validate source and destination spans.",
+      "summary": "Restore the original inverse-transform renderer with profile-specific projection, triangle and water semantics; validate source and destination spans. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
       "topics": [
+        "blend-row-kernels",
         "logical-profile-compatibility",
         "record-dates-and-file-notices"
       ],

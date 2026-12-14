@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build native preparation backgrounds from the single master image.
 
-The build generates three centred Lanczos3 cover resizes and embeds them with
-the unchanged master. Pillow is a host authoring tool, never a core dependency.
+The build generates four centred Lanczos3 cover resizes and embeds them;
+the master stays out of the core. Pillow is a host authoring tool, never a core dependency.
 A validated generated source copy also supports build hosts without Pillow.
 
 SPDX-License-Identifier: BSD-3-Clause
@@ -15,7 +15,7 @@ import shutil
 import zlib
 
 
-DIMENSIONS = ((320, 240), (480, 272), (640, 480), (3200, 1800))
+DIMENSIONS = ((320, 240), (480, 272), (640, 480), (960, 540))
 
 
 def cover_image(master, width, height):
@@ -75,7 +75,7 @@ typedef struct obor_loading_asset {
 ''']
     total = 0
     for width, height in DIMENSIONS:
-        image = master if master.size == (width, height) else cover_image(master, width, height)
+        image = cover_image(master, width, height)
         pixels = zlib.compress(image.tobytes(), 9)
         symbol = 'obor_loading_background_%dx%d' % (width, height)
         parts.append('static const unsigned char %s[] = {\n' % symbol)
@@ -90,7 +90,7 @@ typedef struct obor_loading_asset {
     parts.append('};\n#endif\n')
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(''.join(parts))
-    print('Built three Lanczos3 backgrounds and embedded the master (%d compressed RGB bytes).' % total)
+    print('Built four Lanczos3 backgrounds (%d compressed RGB bytes).' % total)
 
 
 def main():

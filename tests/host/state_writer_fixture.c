@@ -54,7 +54,7 @@ obor_state_settings obor_state_session_settings;
 #define OBS_STABLE_RESOURCE_VERSION 9U
 #define OBS_ALIGNED_RESOURCE_VERSION 10U
 #define OBOR_STACK_BUDGET OBOR_STATE_STACK_WINDOW
-#if defined(__aarch64__) || defined(__arm__)
+#if defined(__aarch64__) || defined(__arm__) || defined(__mips__)
 #define OBOR_STACK_HEAD 16384U
 #else
 #define OBOR_STACK_HEAD 4096U

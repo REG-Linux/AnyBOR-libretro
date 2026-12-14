@@ -27,6 +27,7 @@ No endorsement by Senile Team, OpenBOR Team or libretro is claimed.
 | Imported media source | BSD-3-Clause; the complete source revision's copyright and conditions are retained in [the source license](LICENSES/OpenBOR-profile-4153-BSD-3-Clause.txt). Embedded media components retain the separate terms below |
 | Original port and glue, compatibility helpers, build tools, tests, examples and project documentation | BSD-3-Clause, `LICENSE`; existing upstream authorship notices remain authoritative for adapted code |
 | `src/glue/assets/OpenBOR_Logo_*.png` and `src/glue/anybor_loading_background.h` | Adapted OpenBOR engine artwork, BSD-3-Clause from build 7123; upstream notices in `src/glue/assets/LICENSE`, provenance and design credit in `src/glue/assets/README.md` |
+| `src/port/libretro/anybor_musl_compat.h`, `src/port/libretro/anybor_libco_arm.inc`, `src/port/libretro/anybor_libco_mips.inc`, `src/port/libretro/anybor_blend32.h`, `src/glue/anybor_codec_alloc.c` | BSD-3-Clause, REG-Linux; exact text in `LICENSES/REG-Linux-BSD-3-Clause.txt` |
 | `src/port/libretro/libco/` | ISC; `valgrind.h` has its separate permissive header license, reproduced in the notice dossier |
 | `src/port/libretro/lz4.c`, `lz4.h` and `lz4/LICENSE` | BSD-2-Clause, Yann Collet; pinned LZ4 block codec, with source and binary notices retained |
 | `src/port/libretro/dlmalloc.inc` | Doug Lea's public-domain dedication, with the CC0 waiver referenced in its header |
@@ -66,13 +67,10 @@ identify the replaced implementations without reproducing or relicensing that co
 
 The `LICENSES/` directory and its checksummed `index.json` preserve the exact
 component notices. `NOTICE.txt` assembles that documentation, including
-individual source-header notices. It is embedded verbatim in every release
-DLL/SO, including stripped cores delivered as a single file by an updater.
-On loading content the core attempts to write `anybor-license-notices.txt` in the
-frontend's save directory; the write is best-effort.
-Release ZIPs include the dossier as ordinary files.
-Retain the dossier when redistributing either form; do not remove the embedded
-documentation when producing a bare core.
+individual source-header notices. The core binary does not embed it.
+Release ZIPs include the dossier as ordinary files; distributions ship it
+beside the core, for example in their licence directory. Retain the dossier
+whenever the core is redistributed.
 
 Compiler runtime notices are included separately. GNU runtime components use
 GPL-3.0 with the GCC Runtime Library Exception where their headers provide
@@ -99,5 +97,4 @@ libarchive's RAR5 reader retains the BSD terms in `LICENSES/libarchive.txt` and
 its individual source headers in `LICENSES/Embedded-source-notices.txt`.
 BLAKE2 reference helpers use their offered CC0-1.0 option; the complete text is
 in `LICENSES/CC0-1.0.txt`. Build-support notices and exceptions remain in their
-source files. The runtime license dossier is embedded in the core and included
-with release packages.
+source files. The license dossier is included with release packages.

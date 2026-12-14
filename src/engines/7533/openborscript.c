@@ -8675,8 +8675,9 @@ HRESULT openbor_getplayerproperty(ScriptVariant **varlist , ScriptVariant **pret
 
     if(index < 0 || index >= MAX_PLAYERS)
     {
-        *pretvar = NULL;
-        return E_FAIL;
+        /* No such player: empty, like an unused slot. */
+        ScriptVariant_Clear(*pretvar);
+        return S_OK;
     }
     ent = player[index].ent;
 
@@ -8989,8 +8990,9 @@ HRESULT openbor_changeplayerproperty(ScriptVariant **varlist , ScriptVariant **p
 
     if(index < 0 || index >= MAX_PLAYERS)
     {
+        /* No such player: ignore the write. */
         *pretvar = NULL;
-        return E_FAIL;
+        return S_OK;
     }
     ent = player[index].ent;
 

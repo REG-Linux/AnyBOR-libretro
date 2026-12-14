@@ -44,8 +44,8 @@ separate maintainer action.
 A local platform directory can contain just its DLL/SO. For a distribution
 containing several platforms, keep a shared copy of the core-info file,
 documentation and license dossier alongside those directories. Each release
-ZIP remains self-contained with its own notices, build receipt and sources. The embedded
-notice dossier also remains in every core binary; see [LICENSES.md](../LICENSES.md).
+ZIP remains self-contained with its own notices, build receipt and sources. The core
+binary carries no copy of the dossier; see [LICENSES.md](../LICENSES.md).
 
 ## Target contracts
 
@@ -54,7 +54,7 @@ the basename **`anybor_libretro`**. Frontends and the Core Downloader display
 the name **`OpenBOR (AnyBOR)`**; the library name reported at runtime and every
 file name remain `AnyBOR` and `anybor_libretro`. `MAKEFILE=Makefile`, `MAKEFILE_PATH=.` and
 `STRIP_CORE_LIB=0` are set in `.core-defs`: the builder already strips the
-published binary and records its exact hash and embedded notices.
+published binary and records its exact hash and notices.
 
 | Target | Public invocation | Required output | Libretro template |
 |---|---|---|---|

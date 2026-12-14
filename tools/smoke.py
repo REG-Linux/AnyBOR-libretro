@@ -88,9 +88,6 @@ def exercise(args, root, pin, work):
                 raise RuntimeError("Frontend core identity mismatch: " + result)
             if not saves.is_dir():
                 raise RuntimeError("Runtime save directory missing for engine " + engine)
-            document = system / "saves/anybor-license-notices.txt"
-            if not document.is_file() or (root / "NOTICE.txt").read_bytes() not in document.read_bytes():
-                raise RuntimeError("Runtime notice documentation missing for engine " + engine)
             marker = saves / "frontend-preserved.txt"
             if label == "fresh saves":
                 marker.write_bytes(b"existing user data\n")

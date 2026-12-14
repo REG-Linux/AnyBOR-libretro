@@ -82,64 +82,14 @@ def source_digest(files):
     return hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
 
 
-C_ESCAPES = {'a': 7, 'b': 8, 'f': 12, 'n': 10, 'r': 13, 't': 9, 'v': 11,
-             "'": 39, '"': 34, '\\': 92, '?': 63, '0': 0}
-
-
-def embedded_document(wrapper):
-    """Decode the generated notice wrapper exactly as the C compiler would."""
-    text = wrapper.read_text(encoding='utf-8')
-    match = re.search(r'obor_license_text\[\]\s*=\s*\n(.*?);\n#endif', text, re.S)
-    if not match:
-        raise RuntimeError("Generated notice wrapper not found: " + str(wrapper))
-    chunks = []
-    for literal in re.findall(r'"((?:[^"\\]|\\.)*)"', match.group(1)):
-        out = bytearray()
-        i = 0
-        while i < len(literal):
-            c = literal[i]
-            if c == '\\' and i + 1 < len(literal):
-                n = literal[i + 1]
-                if n in C_ESCAPES:
-                    out.append(C_ESCAPES[n]); i += 2; continue
-                if n == 'x':
-                    j = i + 2; digits = ''
-                    while j < len(literal) and literal[j] in '0123456789abcdefABCDEF':
-                        digits += literal[j]; j += 1
-                    if not digits:
-                        raise RuntimeError("Malformed hexadecimal escape in " + str(wrapper))
-                    out.append(int(digits, 16) & 0xff); i = j; continue
-                if n in '01234567':
-                    j = i + 1; digits = ''
-                    while j < len(literal) and literal[j] in '01234567' and len(digits) < 3:
-                        digits += literal[j]; j += 1
-                    out.append(int(digits, 8) & 0xff); i = j; continue
-                if n in 'uU':
-                    width = 4 if n == 'u' else 8
-                    out.extend(chr(int(literal[i + 2:i + 2 + width], 16)).encode('utf-8'))
-                    i += 2 + width; continue
-                raise RuntimeError("Unsupported escape in " + str(wrapper) + ": \\" + n)
-            out.extend(c.encode('utf-8')); i += 1
-        chunks.append(bytes(out))
-    return b''.join(chunks)
-
-
-def verify_notices(binary=None):
+def verify_notices():
     document = (ROOT / "NOTICE.txt").read_bytes()
     for entry in read_json(ROOT / "LICENSES/index.json"):
         path = ROOT / entry["file"]
         if not path.is_file() or sha256(path) != entry["sha256"]:
             raise RuntimeError("Missing or changed notice: " + entry["file"])
         if path.read_bytes() not in document:
-            raise RuntimeError("Notice missing from the embedded dossier: " + entry["file"])
-    expected = b"ANYBOR_LICENSES_BEGIN\n" + document + b"ANYBOR_LICENSES_END\n"
-    # The generated wrapper must reproduce the published dossier exactly; a
-    # stale wrapper would ship notices that differ from NOTICE.txt.
-    if embedded_document(ROOT / "src/glue/anybor_notices.h") != expected:
-        raise RuntimeError("src/glue/anybor_notices.h does not match NOTICE.txt")
-    if binary is not None:
-        if expected not in binary.read_bytes():
-            raise RuntimeError("The binary does not contain the matching license dossier.")
+            raise RuntimeError("Notice missing from NOTICE.txt: " + entry["file"])
 
 
 def command_version(command, apple_linker=False):
@@ -154,7 +104,7 @@ def command_version(command, apple_linker=False):
 def record_build(target, spec, outdir, expected_sources):
     pin = read_json(ROOT / "src/pin.json")
     binary = outdir / (pin["core_basename"] + spec["ext"])
-    verify_notices(binary)
+    verify_notices()
     files = source_files(strict=False)
     if files != expected_sources:
         raise RuntimeError("Source files changed during compilation; rebuild from a stable tree.")
@@ -240,7 +190,7 @@ def package(target, build_root, dest):
         raise RuntimeError("Sources changed since this binary was built; rebuild before packaging.")
     if sha256(ROOT / "NOTICE.txt") != receipt["notice_sha256"]:
         raise RuntimeError("Notices changed since this binary was built.")
-    verify_notices(binary)
+    verify_notices()
     import check
     import source_release
     check.check_sources()

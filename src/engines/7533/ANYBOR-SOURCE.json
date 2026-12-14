@@ -9,7 +9,7 @@
       "upstream_sha256": "b8f3916944f0b5aee216ef7a494820d17ae658336a4680992dc244ebedecf3ea"
     },
     "Makefile.libretro": {
-      "distributed_sha256": "e7ce9ae7726b66483094246af700245a02613e31a5cb3fec9caaddf06c777ad1",
+      "distributed_sha256": "e732c7f07d46bc83219b0c89da7f4c22e24ff24f2f3db59f7d1d632d313ade24",
       "modified": true,
       "origin": "Project libretro build overlay",
       "summary": "Supply the shared libretro engine build and symbol-isolation rules.",
@@ -91,9 +91,9 @@
       "upstream_sha256": "af6be352e04112724da5aa2cd26be2f75169fd727ecdc5b03927ab80f41ec7df"
     },
     "openborscript.c": {
-      "distributed_sha256": "6b7844ebf52eabc083580d9a61791cd620ea00c0f32a6693dae809b85cb5c60b",
+      "distributed_sha256": "f59ac7ca507777f2bdb6c4555f5f9a621bbaffe2abd8bd8ca459b0810faab1a4",
       "modified": true,
-      "summary": "Keep the dormant constant-lowering diagnostic compatible with the single-value instruction layout. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Compact compiler-only instruction records after resolving value ownership, preserving branch and export anchors, all mutable values and exactly-once pool cleanup. Retain shared interpreters through the last script reference while preserving independent variables, replacement and native callbacks. Track diagnostic comments independently so interpreter replacement can retain them. Resolve text-property names within the actual table bounds while preserving native numeric selectors. Reuse each text object's owned buffer when replacing its contents. Read a missing colourtable index as 0 and keep selector arithmetic and table reads defined. Transfer loaded stream buffers through aligned local outputs while preserving native record layout and results. Close owned input files after stream loading and on buffer allocation failure. Select the native property namespaces, script result types, legacy call routing and music/system property domains. Preserve original entity-property indices and integer movement, running, block, reaction, shadow and death values. Translate entity types and targeting masks between native script numbers and shared flags. Report a rewritten sprite file name to the sprite name index so that it starts again from the names the entries hold. Index script heap allocations by pointer so free() finds a node without scanning the heap list, and store arrays unnamed so removal does not scan one shared name bucket; ownership, allocation order and the shutdown dump are unchanged. Contributed by zanac (AnyBOR-libretro pull request 14). Hand freed script sprites and screens, with the mask the original released first, to the drawing queue's deferred release.",
+      "summary": "Keep the dormant constant-lowering diagnostic compatible with the single-value instruction layout. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Compact compiler-only instruction records after resolving value ownership, preserving branch and export anchors, all mutable values and exactly-once pool cleanup. Retain shared interpreters through the last script reference while preserving independent variables, replacement and native callbacks. Track diagnostic comments independently so interpreter replacement can retain them. Resolve text-property names within the actual table bounds while preserving native numeric selectors. Reuse each text object's owned buffer when replacing its contents. Read a missing colourtable index as 0 and keep selector arithmetic and table reads defined. Transfer loaded stream buffers through aligned local outputs while preserving native record layout and results. Close owned input files after stream loading and on buffer allocation failure. Select the native property namespaces, script result types, legacy call routing and music/system property domains. Preserve original entity-property indices and integer movement, running, block, reaction, shadow and death values. Translate entity types and targeting masks between native script numbers and shared flags. Report a rewritten sprite file name to the sprite name index so that it starts again from the names the entries hold. Index script heap allocations by pointer so free() finds a node without scanning the heap list, and store arrays unnamed so removal does not scan one shared name bucket; ownership, allocation order and the shutdown dump are unchanged. Contributed by zanac (AnyBOR-libretro pull request 14). Hand freed script sprites and screens, with the mask the original released first, to the drawing queue's deferred release. Read a missing player slot as empty and ignore writes to it, so scripts that loop past the last player keep running.",
       "topics": [
         "collision-selector-inputs",
         "colourtable-selector-bounds",
@@ -338,10 +338,11 @@
       "upstream_sha256": "1532aa5470a37b10b3ded3778399de8e64ba407124204789dc290083a4f53732"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "c315e18ff3ed1c3052b9f42bb5e0eb350a820891efebb4afffd43daa5b4589e1",
+      "distributed_sha256": "a7364fd62b6d1e34c002dab3d4fcb71e7ee4a519143d4c1eb9cd0878dbc949f7",
       "modified": true,
-      "summary": "Look up the multiply blend table in place and test keyed rows eight pixels at a time, on the targets where each was measured; the drawn pixels are unchanged.",
+      "summary": "Look up the multiply blend table in place and test keyed rows eight pixels at a time, on the targets where each was measured; the drawn pixels are unchanged. Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "platform-integration",
         "record-dates-and-file-notices"
       ],
@@ -419,10 +420,11 @@
       "upstream_sha256": "88fd82093e63859c84b5962ee09715416682e4d63b5371ed795f6fef3725a2d1"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "e48112f6be33b7d5b6bb95d1d53213b0fcfd328d6b6b8dc1511618a20f0d7205",
+      "distributed_sha256": "b680b96e341f7077d68e7e0d178e394886a8f59cc5de0f38485d748e07111382",
       "modified": true,
-      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Look up the multiply blend table in place for sprites, on the targets where it was measured; the drawn pixels are unchanged.",
+      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Look up the multiply blend table in place for sprites, on the targets where it was measured; the drawn pixels are unchanged. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "encoded-sprite-safety",
         "platform-integration"
       ],
@@ -445,10 +447,11 @@
       "upstream_sha256": "cc774c998f9a8cebf7b769910045f47a9c52bbb2380ad4f82668b1bd10178e6a"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "73b460b718168e74095e02142476b52198c821ed76a3078b69ee9330e73defb1",
+      "distributed_sha256": "cc5f2a8e31f51b0b6d14ddbaa9e98f0800ff5aa293bef0ed8f215a35c3a841d8",
       "modified": true,
-      "summary": "Keep absent transform masks null during sprite seeks and traversal; retain native masked cursor positioning. Select native transformation flip and transparency flags by profile.",
+      "summary": "Keep absent transform masks null during sprite seeks and traversal; retain native masked cursor positioning. Select native transformation flip and transparency flags by profile. Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
       "topics": [
+        "blend-row-kernels",
         "encoded-sprite-safety",
         "logical-profile-compatibility"
       ],

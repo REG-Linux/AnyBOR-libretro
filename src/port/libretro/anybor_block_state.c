@@ -69,6 +69,10 @@ struct obor_block_state {
     uint32_t compact_cursor;
     int compact_enabled;
     int worker_enabled;
+    int transient;
+    /* Streamed load: the caller's image, read in place */
+    const unsigned char *stream;
+    block_header stream_header;
     void *worker_workspace;
 };
 
@@ -77,6 +81,16 @@ void obor_block_state_set_compaction(obor_block_state *state, int enabled)
 
 void obor_block_state_set_worker(obor_block_state *state, int enabled)
 { if (state) state->worker_enabled = enabled != 0; }
+
+static void block_forget_image(obor_block_state *state);
+
+void obor_block_state_set_transient(obor_block_state *state, int enabled)
+{
+    if (!state) return;
+    /* A one-shot image has no decoded copy behind it */
+    if (state->transient && !enabled) block_forget_image(state);
+    state->transient = enabled != 0;
+}
 
 void obor_block_state_set_clock(obor_block_state *state, uint64_t (*clock)(void))
 { if (state) state->clock = clock; }
@@ -169,6 +183,7 @@ static void block_forget_image(obor_block_state *state)
     state->raw_size = state->hole_count = 0;
     state->compact_cursor = 0;
     state->high = BS_TABLE_END;
+    state->stream = NULL;
     memset(state->image, 0, BS_TABLE_END);
     memset(state->changed, 0xff, sizeof(state->changed));
     /* Bytes past high are not published. Future slots are initialized before
@@ -380,6 +395,7 @@ static int block_encode(obor_block_state *state, const obor_block_source *source
     if (!state || !source || !source->read) return 0;
 #if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
     if (allow_repack && state->worker_enabled && state->valid && !state->clock &&
+        !state->transient &&
         raw_size >= BW_BATCH * BS_BLOCK) {
         int result = block_encode_worker(state, source, raw_size, initial_codec, update_codec);
         if (result >= 0) return result;
@@ -389,7 +405,8 @@ static int block_encode(obor_block_state *state, const obor_block_source *source
         memset(&state->work, 0, sizeof(state->work));
         memset(&state->timing, 0, sizeof(state->timing));
     }
-    if (!block_reserve_raw(state, raw_size)) goto fail;
+    if (state->transient) block_forget_image(state);
+    else if (!block_reserve_raw(state, raw_size)) goto fail;
     uint32_t count = (raw_size + BS_BLOCK - 1) / BS_BLOCK;
     uint32_t old_count = (state->raw_size + BS_BLOCK - 1) / BS_BLOCK;
     block_entry *entries = (block_entry *)(state->image + sizeof(block_header));
@@ -470,7 +487,7 @@ static int block_encode(obor_block_state *state, const obor_block_source *source
         entry->crc = obor_block_crc32(0, raw, length);
         block_elapsed(state, tick, &state->timing.crc_ns);
         tick = block_tick(state);
-        memcpy(state->raw + offset, raw, length);
+        if (!state->transient) memcpy(state->raw + offset, raw, length);
         block_mark_changed(state, i);
         block_elapsed(state, tick, &state->timing.cache_ns);
     }
@@ -548,8 +565,9 @@ const void *obor_block_state_image(const obor_block_state *state, uint32_t *used
 
 const void *obor_block_state_raw(const obor_block_state *state, uint32_t *size)
 {
-    if (size) *size = state && state->valid ? state->raw_size : 0;
-    return state && state->valid ? state->raw : NULL;
+    int ok = state && state->valid && !state->transient;
+    if (size) *size = ok ? state->raw_size : 0;
+    return ok ? state->raw : NULL;
 }
 
 static int block_read_entry(const unsigned char *image, const block_header *header,
@@ -580,37 +598,121 @@ static int block_inflate(obor_block_state *state, const void *source, uint32_t s
            !stream->avail_in && !stream->avail_out;
 }
 
+/* Header, entry table and slot overlap checks, before any block is decoded */
+static int block_check_image(obor_block_state *state, const unsigned char *image,
+                             uint32_t size, block_header *header)
+{
+    if (size < sizeof(*header)) return 0;
+    memcpy(header, image, sizeof(*header));
+    if (header->magic != OBOR_BLOCK_STATE_MAGIC || header->version != BS_VERSION ||
+        header->block != BS_BLOCK || !header->raw || header->raw > OBOR_BLOCK_STATE_MAX_RAW ||
+        header->count != (header->raw + BS_BLOCK - 1) / BS_BLOCK ||
+        header->used < BS_TABLE_END || header->used > size ||
+        header->used > state->capacity || header->used % BS_ALIGN ||
+        header->reserved[0] || header->reserved[1]) return 0;
+    memset(state->occupied, 0, BS_OCCUPIED_BYTES);
+    for (uint32_t i = 0; i < header->count; ++i) {
+        block_entry entry;
+        if (!block_read_entry(image, header, i, &entry)) return 0;
+        for (uint32_t quantum = entry.offset / BS_ALIGN;
+             quantum < (entry.offset + entry.capacity) / BS_ALIGN; ++quantum) {
+            unsigned char bit = (unsigned char)(1U << (quantum % 8));
+            if (state->occupied[quantum / 8] & bit) return 0;
+            state->occupied[quantum / 8] |= bit;
+        }
+    }
+    return 1;
+}
+
+/* Decode one checked entry and verify its checksum */
+static int block_unpack(obor_block_state *state, const unsigned char *image,
+                        const block_entry *entry, void *output)
+{
+    if (entry->codec == BS_RAW) memcpy(output, image + entry->offset, entry->raw);
+    else if (entry->codec == BS_LZ4) {
+        if (LZ4_decompress_safe((const char *)image + entry->offset, (char *)output,
+                                (int)entry->stored, (int)entry->raw) != (int)entry->raw)
+            return 0;
+    } else if (!block_inflate(state, image + entry->offset, entry->stored, output, entry->raw))
+        return 0;
+    return obor_block_crc32(0, output, entry->raw) == entry->crc;
+}
+
+static int block_zero(const unsigned char *bytes, uint32_t length)
+{
+    uint64_t any = 0, word;
+    uint32_t i = 0;
+    for (; i + sizeof(word) <= length; i += sizeof(word)) {
+        memcpy(&word, bytes + i, sizeof(word));
+        any |= word;
+    }
+    for (; i < length; ++i) any |= bytes[i];
+    return !any;
+}
+
+int obor_block_state_stream(obor_block_state *state, const void *data, uint32_t size,
+                            uint32_t *raw_size)
+{
+    obor_block_state_quiesce(state);
+    if (!state || !data || !raw_size) return 0;
+    state->transient = 0;
+    block_forget_image(state);
+    const unsigned char *image = data;
+    block_header header;
+    if (!block_check_image(state, image, size, &header)) goto fail;
+    /* Verify every block now, so later reads cannot fail mid-restore.
+     * changed[] marks the non-zero blocks; the cache stays invalid. */
+    unsigned char restored[BS_BLOCK];
+    memset(state->changed, 0, sizeof(state->changed));
+    for (uint32_t i = 0; i < header.count; ++i) {
+        block_entry entry;
+        if (!block_read_entry(image, &header, i, &entry) ||
+            !block_unpack(state, image, &entry, restored)) goto fail;
+        if (!block_zero(restored, entry.raw)) block_mark_changed(state, i);
+    }
+    state->stream = image;
+    state->stream_header = header;
+    *raw_size = header.raw;
+    return 1;
+fail:
+    obor_block_state_forget(state);
+    return 0;
+}
+
+uint32_t obor_block_state_stream_block(obor_block_state *state, uint32_t block, void *output)
+{
+    if (!state || !state->stream || block >= state->stream_header.count) return 0;
+    block_entry entry;
+    if (!block_read_entry(state->stream, &state->stream_header, block, &entry)) return 0;
+    if (!(state->changed[block / 8] & (1U << (block % 8)))) return entry.raw;
+    return block_unpack(state, state->stream, &entry, output) ? entry.raw : 0;
+}
+
+int obor_block_state_stream_nonzero(const obor_block_state *state, uint32_t block)
+{
+    return state && state->stream && block < state->stream_header.count &&
+           (state->changed[block / 8] & (1U << (block % 8)));
+}
+
 int obor_block_state_decode(obor_block_state *state, const void *data, uint32_t size)
 {
     obor_block_state_quiesce(state);
     if (!state || !data) return 0;
+    state->stream = NULL;
+    if (state->transient) {
+        /* A one-shot image has no decoded copy to compare against */
+        state->transient = 0;
+        block_forget_image(state);
+    }
     const unsigned char *image = data;
     block_header header;
-    if (size < sizeof(header)) goto fail;
-    memcpy(&header, image, sizeof(header));
-    if (header.magic != OBOR_BLOCK_STATE_MAGIC || header.version != BS_VERSION ||
-        header.block != BS_BLOCK || !header.raw || header.raw > OBOR_BLOCK_STATE_MAX_RAW ||
-        header.count != (header.raw + BS_BLOCK - 1) / BS_BLOCK ||
-        header.used < BS_TABLE_END || header.used > size ||
-        header.used > state->capacity || header.used % BS_ALIGN ||
-        header.reserved[0] || header.reserved[1]) goto fail;
+    if (!block_check_image(state, image, size, &header)) goto fail;
     /* Reject an input alias which reallocating/writing the decoded cache could
      * invalidate. The immutable encoded cache itself may be read back. */
     uintptr_t input = (uintptr_t)data, raw_address = (uintptr_t)state->raw;
     if (input > UINTPTR_MAX - size || raw_address > UINTPTR_MAX - state->raw_capacity ||
         (state->raw && input < raw_address + state->raw_capacity && raw_address < input + size))
         goto fail;
-    memset(state->occupied, 0, BS_OCCUPIED_BYTES);
-    for (uint32_t i = 0; i < header.count; ++i) {
-        block_entry entry;
-        if (!block_read_entry(image, &header, i, &entry)) goto fail;
-        for (uint32_t quantum = entry.offset / BS_ALIGN;
-             quantum < (entry.offset + entry.capacity) / BS_ALIGN; ++quantum) {
-            unsigned char bit = (unsigned char)(1U << (quantum % 8));
-            if (state->occupied[quantum / 8] & bit) goto fail;
-            state->occupied[quantum / 8] |= bit;
-        }
-    }
     if (!block_reserve_raw(state, header.raw)) goto fail;
     block_entry *previous = (block_entry *)(state->image + sizeof(block_header));
     unsigned char restored[BS_BLOCK];
@@ -625,14 +727,7 @@ int obor_block_state_decode(obor_block_state *state, const void *data, uint32_t 
             old->codec == entry.codec && old->crc == entry.crc &&
             !memcmp(state->image + old->offset, image + entry.offset, entry.stored))
             continue;
-        if (entry.codec == BS_RAW) memcpy(restored, image + entry.offset, entry.raw);
-        else if (entry.codec == BS_LZ4) {
-            if (LZ4_decompress_safe((const char *)image + entry.offset, (char *)restored,
-                                    (int)entry.stored, (int)entry.raw) != (int)entry.raw)
-                goto fail;
-        } else if (!block_inflate(state, image + entry.offset, entry.stored, restored, entry.raw))
-            goto fail;
-        if (obor_block_crc32(0, restored, entry.raw) != entry.crc) goto fail;
+        if (!block_unpack(state, image, &entry, restored)) goto fail;
         if (!existing || memcmp(state->raw + offset, restored, entry.raw)) {
             memcpy(state->raw + offset, restored, entry.raw);
             block_mark_changed(state, i);

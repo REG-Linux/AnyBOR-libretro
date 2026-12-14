@@ -7,6 +7,9 @@
  * preserving indexed sprite pixels. Look up the multiply blend table in
  * place for sprites, on the targets where it was measured; the drawn pixels
  * are unchanged.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * blend screen, multiply and half sprite runs through the shared row
+ * kernels, with results identical to the per-pixel blend functions.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/3842.md
  * at the source repository root. Original notices follow below.
@@ -27,6 +30,22 @@
 #include "globals.h"
 #include "types.h"
 #include "sprite.h"
+#include "anybor_blend32.h"
+
+unsigned blend_screen32(unsigned color1, unsigned color2);
+unsigned blend_multiply32(unsigned color1, unsigned color2);
+unsigned blend_half32(unsigned color1, unsigned color2);
+
+/* Row kernel for a native blend function, or none to keep the pixel path.
+ * The kernels match the blend tables; the fallback without one swaps channels. */
+static int blend32_row_op(unsigned (*blendfp)(unsigned, unsigned))
+{
+    if(!OBOR_BLEND32_ROWS) return OBOR_BLEND32_NONE;
+    if(blendfp == blend_screen32 && blendtables[BLEND_SCREEN]) return OBOR_BLEND32_SCREEN;
+    if(blendfp == blend_multiply32 && blendtables[BLEND_MULTIPLY]) return OBOR_BLEND32_MULTIPLY;
+    if(blendfp == blend_half32 && blendtables[BLEND_HALF]) return OBOR_BLEND32_HALF;
+    return OBOR_BLEND32_NONE;
+}
 /////////////////////////////////////////////////////////////////////////////
 
 
@@ -85,6 +104,7 @@ static OBOR_KEEP_INLINE void putsprite_blend_(
   unsigned *dest, int x, int xmin, int xmax, int *linetab, unsigned* palette, int h, int screenwidth,
   unsigned (*blendfp)(unsigned, unsigned)
 ) {
+  int op = blend32_row_op(blendfp);
   for(; h > 0; h--, dest += screenwidth) {
 	register int lx = x;
 	unsigned char *data = ((unsigned char*)linetab) + (*linetab); linetab++;
@@ -98,6 +118,11 @@ static OBOR_KEEP_INLINE void putsprite_blend_(
 	  if((lx + count) <= xmin) { lx += count; data += count; continue; }
 	  if(lx < xmin) { int diff=lx-xmin; count += diff; data -= diff; lx = xmin; }
 	  if((lx + count) > xmax) { count = xmax - lx; }
+	  if(op) {
+		 obor_blend32_row_x8(op, (uint32_t *)dest + lx, data, (const uint32_t *)palette, count, 0);
+		 lx += count; data += count;
+		 continue;
+	  }
 	  for(; count > 0; count--, lx++)
 	  {
 		 dest[lx] = blendfp(palette[*data++], dest[lx]);
@@ -110,6 +135,7 @@ static OBOR_KEEP_INLINE void putsprite_blend_flip_(
   unsigned *dest, int x, int xmin, int xmax, int *linetab, unsigned * palette, int h, int screenwidth,
   unsigned (*blendfp)(unsigned, unsigned)
 ) {
+  int op = blend32_row_op(blendfp);
   for(; h > 0; h--, dest += screenwidth) {
 	register int lx = x;
 	unsigned char *data = ((unsigned char*)linetab) + (*linetab); linetab++;
@@ -123,6 +149,11 @@ static OBOR_KEEP_INLINE void putsprite_blend_flip_(
 	  if((lx - count) >= xmax) { lx -= count; data += count; continue; }
 	  if(lx > xmax) { int diff = (lx - xmax); count -= diff; data += diff; lx = xmax; }
 	  if((lx - count) < xmin) { count = lx-xmin; }
+	  if(op) {
+		 obor_blend32_row_x8_flip(op, (uint32_t *)dest + lx - count, data, (const uint32_t *)palette, count);
+		 lx -= count; data += count;
+		 continue;
+	  }
 	  for(; count > 0; count--)
 	  {   --lx;
 		  dest[lx] = blendfp(palette[*data++], dest[lx]);
@@ -300,7 +331,7 @@ void putsprite_x8p32(
 	else        putsprite_mask_      (dest, x, xmin, xmax, linetab, m, h, screenwidth, masklinetab);
   }
 #if OBOR_MULTIPLY_SPRITES
-  else if(blend == blend_multiply32 && blendtables[BLEND_MULTIPLY]) {
+  else if(!OBOR_BLEND32_ROWS && blend == blend_multiply32 && blendtables[BLEND_MULTIPLY]) {
   	if(is_flip) putsprite_multiply_flip_(dest, x, xmin, xmax, linetab, m , h, screenwidth, blendtables[BLEND_MULTIPLY]);
   	else        putsprite_multiply_     (dest, x, xmin, xmax  , linetab, m , h, screenwidth, blendtables[BLEND_MULTIPLY]);
   }

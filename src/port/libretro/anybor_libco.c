@@ -3,6 +3,10 @@
  * The included libco implementation retains its upstream license. */
 #if defined(__riscv) && __riscv_xlen == 64
 #include "anybor_libco_riscv64.inc"
+#elif defined(__arm__)
+#include "anybor_libco_arm.inc"
+#elif defined(__mips__)
+#include "anybor_libco_mips.inc"
 #else
 #include "libco/libco.c"
 #endif

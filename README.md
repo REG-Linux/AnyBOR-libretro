@@ -81,6 +81,56 @@ dependencies retain their own licenses. The combined core includes OpenBOR 3400,
 whose license requires prior written permission for sale of the combined sources
 or binaries. See [licensing and redistribution](LICENSES.md) for the full scope.
 
+## REG-Linux fork
+
+This fork builds the core for [REG Linux](https://github.com/REG-Linux) and
+follows retrodiv's upstream. It adds:
+
+- **musl, 32-bit ARM and MIPS:** the engines build and link on musl Linux.
+  `linux-armhf` targets 32-bit ARM hard-float and `linux-mipsel`
+  little-endian 32-bit MIPS (o32), each with its own libco coroutines. On
+  arm64, the module stays inside a 39-bit user address space.
+- **Build numbers in file names:** a bracketed number of 3000 or more, such as
+  `[6391]`, selects that build. Older builds are written `[Build 2810]`.
+- **Missing player slots:** script reads of a player beyond the last slot
+  return empty and writes are ignored, so scripts that loop past the last
+  player keep running.
+- **Faster true-color blending:** in games drawn at 32 bits per pixel, screen,
+  multiply and half blends of sprites, screens and water rows run through row
+  kernels in every engine, with NEON on 32-bit and 64-bit ARM and SSE2 on x86.
+  Each pixel matches the original blend. Other CPUs keep the original
+  per-pixel blend, which plain C does not beat.
+- **RAM reserve:** on Linux the core leaves 1/16 of RAM to the system, between
+  32 and 128 MB, instead of a fixed 128 MB, so larger games fit on 512 MB
+  devices.
+- **Smaller core:** the licence dossier and the 3200x1800 loading artwork are
+  no longer embedded, about 2.2 MB less. `NOTICE.txt` ships beside the core.
+  A 960x540 loading image is added, and other sizes are resized from it or
+  from the 640x480 one, whichever aspect ratio is closer.
+- **Shared codecs:** `make SHARED_CODECS=1` (GNU/Linux) links Ogg/Vorbis and
+  libvpx once instead of into every engine, about 2.7 MB less. Their
+  allocations still go to the running engine's snapshot arena, through
+  [`anybor_codec_alloc.c`](src/glue/anybor_codec_alloc.c).
+- **System libraries with the bundled codecs:** `make SYSTEM_DEPS=1
+  BUNDLED_CODECS=1` takes libpng, zlib and libarchive from the system but
+  builds the codecs from `src/deps/`, so the sysroot needs no PIC codec
+  archives.
+- **Lower memory for large games:** the Smart state's sprite cache takes 1/32
+  of RAM, between 8 and 128 MB. A save or load with no other capture in the
+  previous 120 frames keeps no codec cache afterwards. A save skips the
+  decoded copy as well. When the frontend asks for the size of such a save
+  only, it gets the compressed size plus 1/4 instead of the whole 64 MiB
+  buffer. Rewind, run-ahead and frontends that poll the size every frame
+  keep the full size. The copy of the engines' startup data stores only
+  non-zero pages. Such a load checks every compressed block first, then
+  decodes the heap 1 MiB at a time straight into the game, so it never holds
+  the whole decoded state. Rebuilt sprites are staged LZ4-packed in at most
+  half the spare RAM; the rest are checked while preparing and rebuilt in
+  place after the copy.
+
+REG-Linux contributions are BSD-3-Clause; [LICENSES.md](LICENSES.md) lists the
+files. Report problems with these changes in this fork's issue tracker.
+
 ## Content
 
 Load a `.pak`, an unpacked game's `data/models.txt`, a ZIP, or a `.anybor`
@@ -142,8 +192,8 @@ x86-64. A current Python release is recommended; 3.5 compatibility supports
 older libretro build images. Configure scripts are included; autoreconf is
 not required.
 
-Preparation artwork has one source PNG. Builds derive three native-size
-backgrounds with Lanczos3 on the host; install Pillow for that host's Python
+Preparation artwork has one source PNG, which is not embedded. Builds derive
+four native-size backgrounds with Lanczos3 on the host; install Pillow for that host's Python
 interpreter when changing the master image or its generator. Unchanged builds
 can use the included generated data after validating both input hashes, so
 Pillow is not a runtime dependency or required on older build images.
@@ -153,6 +203,11 @@ NUMPROC=4 make                   # native Linux x86-64, ARM64 or RISC-V64
 make platform=win64              # MinGW-w64 x86-64 cross toolchain
 make TARGET=linux-aarch64        # GNU ARM64 cross toolchain
 make TARGET=linux-riscv64        # GNU RISC-V64 LP64D cross toolchain
+make TARGET=linux-armhf          # GNU 32-bit ARM hard-float cross toolchain
+CC=arm-linux-musleabihf-gcc CXX=arm-linux-musleabihf-g++ \
+  CONFIGURE_HOST=arm-linux-musleabihf make TARGET=linux-armhf  # musl
+CC=mipsel-linux-musl-gcc CXX=mipsel-linux-musl-g++ \
+  CONFIGURE_HOST=mipsel-linux-musl make TARGET=linux-mipsel     # MIPS, musl
 make TARGET=linux-aarch64 GLIBC_MAX=2.38  # optional GNU/Linux ABI ceiling
 ANDROID_NDK=/path/to/ndk make platform=android
 make platform=osx                # native macOS, x86-64 or ARM64
@@ -164,6 +219,8 @@ make source-release             # optional source tar.gz; also included in each 
 The RISC-V target uses the GNU `riscv64-linux-gnu` toolchain and a portable
 VP8/VP9 decoder. Its fixed module and arena addresses fit the Sv39 userspace
 range. It is checked under user emulation; real hardware remains unverified.
+Linux arm64 uses the same module base, so the core keeps its address on
+kernels built with a 39-bit user address space.
 Protected-page tracking, hot-page handling and preparation use the same
 policies as the other Linux targets.
 
@@ -201,7 +258,9 @@ and libarchive and takes the PIC static libogg, libvorbis, libvorbisfile and
 libvpx archives from that same sysroot. The partial link keeps codec
 allocations in each engine's snapshot arena. The libarchive version must be
 at least the one pinned for the standalone build. The build receipt records
-the selected archive hashes and pkg-config flags. Use
+the selected archive hashes and pkg-config flags. Add `BUNDLED_CODECS=1` to
+build the codecs from `src/deps/` instead, and `SHARED_CODECS=1` to link one
+codec copy for all engines. Use
 `make check-binary SYSTEM_DEPS=1 BINARY=anybor_libretro.so` to check package
 builds. Release ZIPs use the default standalone build.
 
@@ -255,12 +314,10 @@ replace engine or dependency licenses. Read [LICENSES.md](LICENSES.md).
 
 `make release` packages the exact binary with its license dossier, build
 receipt and matching sources in a `source.tar.gz`. `PACKAGE.json` records the
-binary and source-archive hashes. The complete dossier is also embedded in every core library; when content is
-loaded, the core attempts to write it as `anybor-license-notices.txt` in the
-frontend's save directory. This preserves access to notices
-when an updater transports a bare DLL/SO. `NOTICE.txt` is the same dossier
-in readable form. Redistributors should include that file and `LICENSES/`
-with their downloads.
+binary and source-archive hashes. The core library does not embed the
+dossier: `NOTICE.txt` holds it in readable form. Redistributors should
+include that file and `LICENSES/` with their downloads or install them
+beside the core.
 
 The original diagnostic fixture generator and native smoke test are described
 in [docs/TESTING.md](docs/TESTING.md).

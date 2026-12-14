@@ -31,7 +31,6 @@
 #include "anybor_build_identity.h"
 #include "anybor_runtime.h"
 #include "anybor_engine_resources.h"
-#include "anybor_notices.h"
 #include "anybor_crt.h"
 #include "anybor_loading_screen.h"
 #include "anybor_video_config.h"
@@ -98,6 +97,10 @@ static char g_error_path[4096];
 static uint32_t g_error_pixels[OBOR_ERROR_WIDTH * OBOR_ERROR_HEIGHT];
 static uint32_t g_state_capacity;
 static bool g_variable_state_size;
+/* retro_run calls; unlike g_frame_no, a load never moves it back */
+static unsigned long g_runs OBOR_RUNTIME = 2;
+static unsigned long g_size_query_run OBOR_RUNTIME, g_size_answer_run OBOR_RUNTIME;
+static size_t g_size_answer OBOR_RUNTIME;
 static bool g_loading, g_loading_done, g_loading_ok, g_loading_cancel;
 static bool g_loading_first, g_loading_retry;
 static void *g_loading_stack, *g_loading_context, *g_loading_frontend;
@@ -653,6 +656,37 @@ static int pick_anchor(int build)
 }
 
 #include "anybor_profile_triage.h"
+
+/* REG-Linux: the standalone OpenBOR launcher read the build from a
+ * bracket in the file name ("Game [6391].pak", "Game [OpenBOR 7533].pak").
+ * Without a Build tag, the first standalone 4-digit number from 3000 inside
+ * a [...] pair is read as "Build NNNN" by every filename rule below. The
+ * real path still serves content. */
+static const char *filename_tag_path(const char *path, char *out, size_t size)
+{
+    const char *base = strrchr(path, PATH_SEP);
+    base = base ? base + 1 : path;
+    for (const char *p = base; *p; ++p)
+        if ((p == base || (!isalnum((unsigned char)p[-1]) && p[-1] != '_')) &&
+            !strncasecmp(p, "build ", 6)) return path;
+    for (const char *open = strchr(base, '['); open; open = strchr(open + 1, '[')) {
+        const char *close = strchr(open + 1, ']');
+        if (!close) break;
+        for (const char *q = open + 1; q + 4 <= close; ++q) {
+            if (!isdigit((unsigned char)q[0]) || !isdigit((unsigned char)q[1]) ||
+                !isdigit((unsigned char)q[2]) || !isdigit((unsigned char)q[3]) ||
+                (q > open + 1 && isdigit((unsigned char)q[-1])) ||
+                (q + 4 < close && isdigit((unsigned char)q[4]))) continue;
+            int build = atoi(q);
+            if (build < 3000) continue;
+            if (snprintf(out, size, "%s Build %d", path, build) >= (int)size) return path;
+            log_cb(RETRO_LOG_INFO, "[OpenBOR] filename bracket tag [%.*s] read as Build %d\n",
+                   (int)(close - open - 1), open + 1, build);
+            return out;
+        }
+    }
+    return path;
+}
 
 /* ------------------------------------------------------- core options --- */
 
@@ -2286,6 +2320,7 @@ static bool boot_engine(void)
 void retro_reset(void)
 {
     g_reverse_has_snapshot = false;
+    g_size_answer_run = 0;
     if (g_loading) {
         struct retro_game_info info = {};
         char path[sizeof(g_error_path)];
@@ -2557,6 +2592,7 @@ static bool run_game_tick(bool frontend_rewind, bool deliver_video)
     ginput_init();
     trace_init();
     if (p_startup_complete()) g_frame_no++;
+    ++g_runs;
     if (g_trace) {
         fprintf(g_trace, "f=%ld run\n", g_frame_no);
         fflush(g_trace);
@@ -3065,27 +3101,55 @@ static void glue_collect_segments(void)
 }
 #endif
 
+/* The pristine copy keeps only non-zero 4 KiB chunks plus a bitmap, and the
+ * restore clears zero chunks only once written: the idle engines' static
+ * data then stays untouched instead of costing its full size twice. */
+enum { PRISTINE_CHUNK = 4096 };
+
+static size_t pristine_chunks(size_t size)
+{
+    return (size + PRISTINE_CHUNK - 1) / PRISTINE_CHUNK;
+}
+
+static const uint8_t g_pristine_zero[PRISTINE_CHUNK] = {0};
+
+static bool pristine_zero(const uint8_t *p, size_t n)
+{
+    return !memcmp(p, g_pristine_zero, n);
+}
+
 static void pristine_capture(void)
 {
     if (g_pristine)
         return;
     glue_collect_segments();
-    size_t total = 0;
+    size_t chunks = 0, stored = 0;
     for (int i = 0; i < g_ngsegs2; i++) {
         obor_dbg("pristine: seg %d vaddr=%p size=%zu", i,
                  (void *)g_gsegs2[i].vaddr, (size_t)g_gsegs2[i].size);
-        total += g_gsegs2[i].size;
+        const uint8_t *base = (const uint8_t *)g_gsegs2[i].vaddr;
+        for (size_t at = 0; at < g_gsegs2[i].size; at += PRISTINE_CHUNK, ++chunks) {
+            size_t n = g_gsegs2[i].size - at < PRISTINE_CHUNK ? g_gsegs2[i].size - at : PRISTINE_CHUNK;
+            if (!pristine_zero(base + at, n)) stored += n;
+        }
     }
-    g_pristine = (uint8_t *)malloc(total);
-    obor_dbg("pristine: %d segs, %zu bytes, buf=%p", g_ngsegs2, total,
-             (void *)g_pristine);
+    size_t map = (chunks + 7) / 8;
+    g_pristine = (uint8_t *)calloc(1, map + stored);
+    obor_dbg("pristine: %d segs, %zu of %zu chunks stored, buf=%p", g_ngsegs2,
+             stored / PRISTINE_CHUNK, chunks, (void *)g_pristine);
     if (!g_pristine)
         return;
-    uint8_t *p = g_pristine;
+    uint8_t *data = g_pristine + map;
+    size_t chunk = 0;
     for (int i = 0; i < g_ngsegs2; i++) {
-        obor_dbg("pristine: copying seg %d", i);
-        memcpy(p, (void *)g_gsegs2[i].vaddr, g_gsegs2[i].size);
-        p += g_gsegs2[i].size;
+        const uint8_t *base = (const uint8_t *)g_gsegs2[i].vaddr;
+        for (size_t at = 0; at < g_gsegs2[i].size; at += PRISTINE_CHUNK, ++chunk) {
+            size_t n = g_gsegs2[i].size - at < PRISTINE_CHUNK ? g_gsegs2[i].size - at : PRISTINE_CHUNK;
+            if (pristine_zero(base + at, n)) continue;
+            g_pristine[chunk / 8] |= (uint8_t)(1u << (chunk % 8));
+            memcpy(data, base + at, n);
+            data += n;
+        }
     }
     obor_dbg("pristine: capture done");
 }
@@ -3096,15 +3160,31 @@ static void pristine_restore(void)
         return;
     glue_regs r;
     glue_save(&r);
-    const uint8_t *p = r.pristine;
+    size_t chunks = 0;
+    for (int i = 0; i < r.nsegments; i++)
+        chunks += pristine_chunks(r.segments[i].size);
+    const uint8_t *map = r.pristine, *data = r.pristine + (chunks + 7) / 8;
+    size_t chunk = 0;
     for (int i = 0; i < r.nsegments; i++) {
         obor_dbg("pristine: restoring seg %d", i);
-        memcpy((void *)r.segments[i].vaddr, p, r.segments[i].size);
-        p += r.segments[i].size;
+        uint8_t *base = (uint8_t *)r.segments[i].vaddr;
+        for (size_t at = 0; at < r.segments[i].size; at += PRISTINE_CHUNK, ++chunk) {
+            size_t n = r.segments[i].size - at < PRISTINE_CHUNK ? r.segments[i].size - at : PRISTINE_CHUNK;
+            if (map[chunk / 8] & (1u << (chunk % 8))) {
+                memcpy(base + at, data, n);
+                data += n;
+            } else if (!pristine_zero(base + at, n)) {
+                memset(base + at, 0, n);
+            }
+        }
     }
     glue_load(&r);
     obor_dbg("pristine: restore done");
 }
+
+#ifdef OBOR_SHARED_CODECS
+extern "C" void obor_codec_select(int build);
+#endif
 
 static bool select_engine_vtbl(const char *engine, char *err, int err_len)
 {
@@ -3118,6 +3198,9 @@ static bool select_engine_vtbl(const char *engine, char *err, int err_len)
     for (size_t i = 0; i < sizeof(kEngineDefs) / sizeof(kEngineDefs[0]); i++) {
         if (strcmp(kEngineDefs[i].name, engine) == 0) {
             g_vtbl = &kEngineDefs[i].v;
+#ifdef OBOR_SHARED_CODECS
+            obor_codec_select(kEngineDefs[i].build);
+#endif
             break;
         }
     }
@@ -3219,21 +3302,23 @@ static void decide_engine(void)
             log_cb(RETRO_LOG_INFO, "[OpenBOR] engine executable identification incomplete within scan limits; using existing detection.\n");
         }
     }
+    char tag_buffer[sizeof(g_pak_path) + 16];
+    const char *tag_path = filename_tag_path(g_pak_path, tag_buffer, sizeof(tag_buffer));
     int filename_profile = 0;
-    int filename_build = build_from_filename(g_pak_path, &filename_profile);
+    int filename_build = build_from_filename(tag_path, &filename_profile);
     if (!build) {
-        explicit_profile = profile_variant_from_filename(g_pak_path);
+        explicit_profile = profile_variant_from_filename(tag_path);
         if (explicit_profile) {
             build = explicit_profile->build;
             how = "filename variant tag";
         }
     }
     filename_build_interval interval;
-    bool has_interval = build_interval_from_filename(g_pak_path, &interval);
+    bool has_interval = build_interval_from_filename(tag_path, &interval);
     char interval_text[28] = "";
     if (has_interval) format_build_interval(&interval, interval_text, sizeof(interval_text));
     filename_build_interval triage_interval;
-    bool has_triage_interval = filename_triage_bounds(g_pak_path, &triage_interval);
+    bool has_triage_interval = filename_triage_bounds(tag_path, &triage_interval);
     int triage_profile = 0;
     int legacy_build = 0;
     bool legacy_probed = false;
@@ -3274,7 +3359,7 @@ static void decide_engine(void)
         how = "filename interval";
     }
     if (!build && !g_raw && !has_interval && !has_triage_interval &&
-        filename_missing_exact_profile(g_pak_path, filename_build)) {
+        filename_missing_exact_profile(tag_path, filename_build)) {
         g_content_triage = true;
         build_from_content(g_pak_path);
         legacy_build = obor_legacy_api_build(g_pak_path);
@@ -3593,24 +3678,6 @@ __attribute__((destructor)) static void glue_module_unload(void)
     }
 }
 
-/* A reference to this documentation keeps it in stripped core binaries. */
-static void write_license_documentation(void)
-{
-    char path[1200];
-    int n = snprintf(path, sizeof(path), "%s/anybor-license-notices.txt", g_save_dir);
-    if (!g_save_dir[0] || n < 0 || (size_t)n >= sizeof(path))
-        return;
-    FILE *fp = obor_fopen(path, "wb");
-    if (!fp)
-        return;
-    size_t size = sizeof(obor_license_text) - 1;
-    bool ok = fwrite(obor_license_text, 1, size, fp) == size;
-    if (fclose(fp) != 0)
-        ok = false;
-    if (!ok && log_cb)
-        log_cb(RETRO_LOG_WARN, "[OpenBOR] Could not finish writing the license documentation.\n");
-}
-
 static bool finish_load_game(void);
 
 static bool load_game(const struct retro_game_info *info, bool retry, bool prepare_only = false)
@@ -3845,7 +3912,6 @@ static bool finish_load_game(void)
     if (!g_raw)
         obor_padmap_apply(env_cb, g_pak_path, &g_content_choice.controls);
 
-    write_license_documentation();
     obor_dbg("load_game: booted OK (%dx%d)", g_width, g_height);
     g_booted = true;
 
@@ -4190,18 +4256,38 @@ size_t retro_serialize_size(void)
     if (g_loading) return g_state_capacity;
     if (!g_booted)
         return 0;
+    size_t capacity;
     if (g_variable_state_size)
     {
         uint32_t size = p_serialize_size();
         if (queue_state_fault()) return 0;
-        return size < g_state_capacity ? g_state_capacity : size;
+        capacity = size < g_state_capacity ? g_state_capacity : size;
+    } else {
+        /* The frontend can keep its first rewind allocation across Reset.
+         * A learned heap peak must not silently change that session contract. */
+        if (!g_state_capacity)
+            g_state_capacity = p_serialize_size();
+        if (queue_state_fault()) return 0;
+        capacity = g_state_capacity;
     }
-    /* The frontend can keep its first rewind allocation across Reset.
-     * A learned heap peak must not silently change that session contract. */
-    if (!g_state_capacity)
-        g_state_capacity = p_serialize_size();
-    if (queue_state_fault()) return 0;
-    return g_state_capacity;
+    /* A lone save gets the measured image plus 1/4, not the whole transport;
+     * the capture that follows reuses it. Rewind sizes its buffer at start,
+     * and run-ahead or a polling frontend asks every frame: those keep the
+     * full capacity. One frame always gets one answer. */
+    if (g_size_answer_run == g_runs && g_size_answer)
+        return g_size_answer < capacity ? g_size_answer : capacity;
+    bool lone = g_runs - g_size_query_run > 1;
+    g_size_query_run = g_runs;
+    g_size_answer_run = g_runs;
+    g_size_answer = capacity;
+    if (lone && capacity && g_frame_no >= 120 && !g_capture_cadence.agreement &&
+        p_startup_complete()) {
+        uint32_t exact = p_serialize(NULL, 0);
+        if (queue_state_fault()) return 0;
+        size_t padded = ((size_t)exact + exact / 4 + 0xfffff) & ~(size_t)0xfffff;
+        if (exact && padded < capacity) g_size_answer = padded;
+    }
+    return g_size_answer;
 }
 
 static constexpr uint32_t kRawStateMagic = 0x3153424fU; /* OBS1 */
@@ -4380,6 +4466,7 @@ bool retro_unserialize(const void *data, size_t size)
 {
     ginput_init();
     obor_capture_cadence_reset(&g_capture_cadence);
+    g_size_answer_run = 0;
     obor_profile_init();
     uint64_t profile_begin = obor_profile_now();
     /* Even a glue-level rejection invalidates caller ownership. A rewind pop

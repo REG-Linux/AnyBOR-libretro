@@ -63,8 +63,8 @@ void obor_state_coded_discard(void);
  * libretro.cpp). */
 #define OBOR_ARENA_BASE ((char *)OBOR_ARENA_BASE_VA)
 #define OBOR_ARENA_MAX OBOR_ARENA_MAX_SZ
-#if defined(__aarch64__) || defined(__arm__)
-/* AArch64 kernels can use 16K pages. mprotect rounds to
+#if defined(__aarch64__) || defined(__arm__) || defined(__mips__)
+/* AArch64 and MIPS kernels can use 16K pages. mprotect rounds to
  * the host page size, so a 4K guard would also protect base+4K..base+16K
  * and make the libco stack fault immediately. */
 #define OBOR_GUARD_SZ (16ULL * 1024)
@@ -92,29 +92,41 @@ static uint64_t arena_live_chunk_bytes;
 static size_t arena_ram_limit OBOR_RUNTIME;
 static size_t arena_ram_credit OBOR_RUNTIME;
 static __thread int arena_ram_refused;
-static const size_t ram_headroom = 128U << 20;
+static size_t ram_headroom OBOR_RUNTIME;
 
 extern FILE *__real_fopen(const char *, const char *);
 extern int __real_fclose(FILE *);
 
-static size_t linux_available_ram(void)
+/* One /proc/meminfo field in bytes, or SIZE_MAX if absent. */
+static size_t linux_meminfo(const char *field)
 {
     /* The heap lock is held on the growth path. Keep this system read out
      * of the engine's resource tracking and path wrappers. */
     FILE *file = __real_fopen("/proc/meminfo", "r");
     if (!file) return SIZE_MAX;
     char line[128];
-    size_t available = SIZE_MAX;
+    size_t len = strlen(field), value = SIZE_MAX;
     while (fgets(line, sizeof(line), file)) {
         unsigned long long kib;
-        if (sscanf(line, "MemAvailable: %llu kB", &kib) != 1)
+        if (strncmp(line, field, len) || sscanf(line + len, ": %llu kB", &kib) != 1)
             continue;
         if (kib <= SIZE_MAX / 1024)
-            available = (size_t)kib * 1024;
+            value = (size_t)kib * 1024;
         break;
     }
     __real_fclose(file);
-    return available;
+    return value;
+}
+
+static size_t linux_available_ram(void) { return linux_meminfo("MemAvailable"); }
+
+/* Reserve 1/16 of RAM for the system, 32-128 MB: a fixed 128 MB left a
+ * 512 MB device too little for larger games. */
+static size_t linux_ram_headroom(void)
+{
+    size_t total = linux_meminfo("MemTotal"), headroom = total / 16;
+    if (total == SIZE_MAX || headroom > (128U << 20)) return 128U << 20;
+    return headroom < (32U << 20) ? 32U << 20 : headroom;
 }
 
 static int arena_ram_admit(size_t growth)
@@ -137,6 +149,19 @@ static int arena_ram_admit(size_t growth)
     return 1;
 }
 #endif
+
+/* RAM free beyond the system headroom; SIZE_MAX where it is not checked */
+size_t obor_ram_spare(void)
+{
+#if OBOR_CHECK_LINUX_RAM
+    size_t available = linux_available_ram();
+    if (available == SIZE_MAX) return SIZE_MAX;
+    size_t headroom = ram_headroom ? ram_headroom : linux_ram_headroom();
+    return available > headroom ? available - headroom : 0;
+#else
+    return SIZE_MAX;
+#endif
+}
 
 char *obor_arena_base(void) { return OBOR_ARENA_BASE; }
 char *obor_stack_ptr(void) { return OBOR_ARENA_BASE + OBOR_GUARD_SZ; }
@@ -178,6 +203,7 @@ static int arena_init(void)
     mprotect(OBOR_ARENA_BASE, OBOR_GUARD_SZ, PROT_NONE);
 #endif
 #if OBOR_CHECK_LINUX_RAM
+    ram_headroom = linux_ram_headroom();
     size_t available = linux_available_ram();
     arena_ram_limit = available > ram_headroom ? available - ram_headroom : 0;
     arena_ram_credit = 0;
@@ -1174,11 +1200,32 @@ uint64_t obor_heap_sparse_write_padded(void *destination, uint64_t capacity,
 }
 #endif
 
+/* Streamed loads decode snapshot heap bytes on first use and drop them once
+ * copied. Runtime-only: a restore overwrites every captured global. */
+static int (*heap_source_fill)(const void *, uint64_t) OBOR_RUNTIME;
+static void (*heap_source_done)(const void *, uint64_t) OBOR_RUNTIME;
+static int (*heap_source_zero)(const void *, uint64_t) OBOR_RUNTIME;
+
+void obor_heap_source_hooks(int (*fill)(const void *, uint64_t),
+                            void (*done)(const void *, uint64_t),
+                            int (*zero)(const void *, uint64_t))
+{
+    heap_source_fill = fill;
+    heap_source_done = done;
+    heap_source_zero = zero;
+}
+
+static int heap_source(const void *at, uint64_t length)
+{
+    return !heap_source_fill || heap_source_fill(at, length);
+}
+
 int obor_heap_sparse_validate(const void *source, uint64_t length,
                               uint64_t arena_used)
 {
     if (!source || length < sizeof(obor_heap_sparse_header) ||
-        arena_used < OBOR_STACK_RESERVE || arena_used > OBOR_ARENA_MAX)
+        arena_used < OBOR_STACK_RESERVE || arena_used > OBOR_ARENA_MAX ||
+        !heap_source(source, sizeof(obor_heap_sparse_header)))
         return 0;
     obor_heap_sparse_header header;
     memcpy(&header, source, sizeof(header));
@@ -1191,7 +1238,7 @@ int obor_heap_sparse_validate(const void *source, uint64_t length,
     uint64_t extent = arena_used - OBOR_STACK_RESERVE, payload = 0;
     for (uint32_t i = 0; i < header.count; ++i) {
         obor_heap_sparse_span span;
-        if ((size_t)(limit - cursor) < sizeof(span))
+        if ((size_t)(limit - cursor) < sizeof(span) || !heap_source(cursor, sizeof(span)))
             return 0;
         memcpy(&span, cursor, sizeof(span));
         cursor += sizeof(span);
@@ -1219,6 +1266,7 @@ int obor_heap_sparse_restore(const void *source, uint64_t length,
         obor_heap_sparse_span span;
         memcpy(&span, cursor, sizeof(span));
         cursor += sizeof(span);
+        if (!heap_source(cursor, span.length)) return 0;
         memcpy(origin + span.offset, cursor, (size_t)span.length);
         cursor += span.length;
     }

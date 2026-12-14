@@ -389,7 +389,7 @@ static int check_state_blob(const unsigned char *data, size_t size, int report)
         if (bytes > size - segments) return 0;
         segments += (size_t)bytes;
     }
-#if defined(__aarch64__) || defined(__arm__)
+#if defined(__aarch64__) || defined(__arm__) || defined(__mips__)
     size_t context = 16384;
 #else
     size_t context = 4096;

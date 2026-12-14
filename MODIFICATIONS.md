@@ -962,7 +962,7 @@ v3.0 4905, v3.0 5134, v3.0 6119, v3.0 6175, v3.0 6196, v3.0 6203, v3.0 6212, v3.
 | Frontend save directories | Place per-engine saves/settings under the frontend directory's `AnyBOR/<game>/<build>/`, create missing parents, and use `AnyBOR-cache/zipcache/` for extraction. This isolates incompatible settings layouts. `retro_load_game` / `mkdir_p` in [`libretro.cpp`](src/glue/libretro.cpp), `obor_boot` in [`libretroport.c`](src/port/libretro/libretroport.c). |
 | Threading and host portability | Supply pthread/Windows workers and synchronization, publish workers before execution so snapshots cannot race startup, preserve Windows coroutine stack bounds, isolate MinGW reference sections, and generate ELF/PE BSS layouts. [`threads.c`](src/port/libretro/threads.c), [`libretroport.c`](src/port/libretro/libretroport.c), [`tools/build.py`](tools/build.py), [`glibc_compat_math.c`](src/compat/glibc_compat_math.c). GNU/Linux targets support an optional glibc requirement ceiling. Input descriptors, content-derived labels and routine notifications are enabled on all targets. |
 | Diagnostics and frontend interfaces | Expose core options, engine-selection notifications, input descriptors and memory maps; provide optional game-log forwarding and crash/frame/rewind diagnostics. [`libretro.cpp`](src/glue/libretro.cpp), [`anybor_debug.h`](src/glue/anybor_debug.h); [diagnostic controls](docs/DEBUGGING.md), [API contract](docs/LIBRETRO.md). |
-| Source/build publication | Bundle build inputs and notices, limit exports with [`exports.map`](src/glue/exports.map), and provide source checks, build receipts and release packaging. The notice dossier is embedded via [`anybor_notices.h`](src/glue/anybor_notices.h) and can be written to a frontend directory. [Source inventory](SOURCES.json), [SBOM](SBOM.spdx.json), [`tools/release.py`](tools/release.py). |
+| Source/build publication | Bundle build inputs and notices, limit exports with [`exports.map`](src/glue/exports.map), and provide source checks, build receipts and release packaging. The notice dossier ships as [`NOTICE.txt`](NOTICE.txt) beside the core, not inside it. [Source inventory](SOURCES.json), [SBOM](SBOM.spdx.json), [`tools/release.py`](tools/release.py). |
 
 ## Imported dependencies and verification
 
@@ -1891,6 +1891,20 @@ layer order and repetition follow the selected profile.
 Point coordinates retain the selected profile's color and blending behavior.
 Profiles with next-row drawing at the right edge preserve it when the next
 row exists. Points that would address pixels beyond the image are discarded.
+
+## Blend row kernels
+
+True-color screen, multiply and half blends of whole rows run through shared
+row kernels instead of one blend call per pixel. The kernels use the formulas
+the optional blend tables are built from, so every pixel matches the native
+result, with NEON on ARM and SSE2 on x86 handling four pixels at a time.
+Without either, and for other blend modes, tints and channel blends, the
+per-pixel path remains. Scaled sprites, shadows included, decode each source
+row once instead of rescanning it for every pixel, then copy or blend the row
+with the same stepping as the pixel loop. Palette colors are loaded straight
+into the vector lanes, transparent pixels are masked rather than splitting the
+row, and a filled sprite such as a shadow blends its one color without any
+palette lookup.
 
 ## Screen blend bounds
 

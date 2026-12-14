@@ -8846,8 +8846,9 @@ HRESULT openbor_getplayerproperty(ScriptVariant** varlist , ScriptVariant** pret
 	} else index = (int)ltemp;
     if(index < 0 || index >= MAX_PLAYERS)
     {
-        *pretvar = NULL;
-        return E_FAIL;
+        /* No such player: empty, like an unused slot. */
+        ScriptVariant_Clear(*pretvar);
+        return S_OK;
     }
 	if(!(ent = player[index].ent))  //this player is not selected, so just return
 	{
@@ -9001,8 +9002,9 @@ HRESULT openbor_changeplayerproperty(ScriptVariant** varlist , ScriptVariant** p
 
     if(index < 0 || index >= MAX_PLAYERS)
     {
+        /* No such player: ignore the write. */
         *pretvar = NULL;
-        return E_FAIL;
+        return S_OK;
     }
 	if(!(ent = player[index].ent))  //this player is not selected, so just return
 	{

@@ -267,6 +267,10 @@ PATH_STAT(stat, struct stat)
 #if defined(__linux__)
 PATH_STAT(stat64, struct stat64)
 #endif
+#if defined(_REDIR_TIME64) && _REDIR_TIME64
+/* 32-bit musl: stat() calls bind to __stat_time64 */
+PATH_STAT(__stat_time64, struct stat)
+#endif
 #endif
 
 /* ------------------------------------------------------------- Darwin ---- */

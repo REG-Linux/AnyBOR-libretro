@@ -7,7 +7,7 @@ import json
 import re
 
 
-def write_bss_script(path, engines, *, pe=False):
+def write_bss_script(path, engines, *, pe=False, runtime=()):
     """Augment the default ELF/PE linker script without folding partials.
 
     No KEEP: normal dead-section collection still applies. ELF NOLOAD retains
@@ -69,6 +69,9 @@ def write_bss_script(path, engines, *, pe=False):
         lines += ['    *' + archive + ':*(' + sections + ')']
     for obj in runtime_objects:
         lines += ['    *' + obj + '(' + sections + ')']
+    # shared codecs: write-once process caches (CPU dispatch, once flags)
+    for obj in runtime:
+        lines += ['    ' + json.dumps(str(obj), ensure_ascii=False) + '(' + sections + ')']
     lines += ['    *(obor_rt)', '  }']
     # Initialized runtime data must precede NOLOAD engine BSS. Otherwise GNU
     # ELF ld fills the intervening engine BSS with file-backed zeroes.
@@ -166,17 +169,22 @@ def captured_image_ranges(image):
         if len(runtime) != 1:
             raise ValueError('Expected one process runtime section')
         return captured
-    if image[:6] != b'\x7fELF\x02\x01':
-        raise ValueError('Expected little-endian ELF64 or PE32+')
-    phoff, = struct.unpack_from('<Q', image, 32)
-    shoff, = struct.unpack_from('<Q', image, 40)
-    phsize, phcount, shsize, shcount, names = struct.unpack_from('<5H', image, 54)
-    if (phsize != 56 or shsize != 64 or not 0 < phcount <= 1024 or
+    if image[:6] == b'\x7fELF\x02\x01':
+        word, phoff_at, header_at, phent, shent = 'Q', 32, 54, 56, 64
+    elif image[:6] == b'\x7fELF\x01\x01':  # 32-bit ARM and MIPS
+        word, phoff_at, header_at, phent, shent = 'I', 28, 42, 32, 40
+    else:
+        raise ValueError('Expected little-endian ELF64, ELF32 or PE32+')
+    wide = word == 'Q'
+    phoff, shoff = struct.unpack_from('<2' + word, image, phoff_at)
+    phsize, phcount, shsize, shcount, names = struct.unpack_from('<5H', image, header_at)
+    if (phsize != phent or shsize != shent or not 0 < phcount <= 1024 or
             not 0 < shcount <= 8192 or names >= shcount or
             phoff > len(image) or phcount*phsize > len(image)-phoff or
             shoff > len(image) or shcount*shsize > len(image)-shoff):
         raise ValueError('Unbounded or truncated ELF tables')
-    strings_offset, strings_size = struct.unpack_from('<QQ', image, shoff+names*shsize+24)
+    strings_offset, strings_size = struct.unpack_from(
+        '<2' + word, image, shoff+names*shsize+(24 if wide else 16))
     if strings_offset > len(image) or strings_size > len(image)-strings_offset:
         raise ValueError('ELF string table out of bounds')
     strings = image[strings_offset:strings_offset+strings_size]
@@ -187,12 +195,15 @@ def captured_image_ranges(image):
         end = strings.find(b'\0', name)
         if end < 0: raise ValueError('Invalid section name')
         if strings[name:end] == b'obor_rt':
-            address, _, length = struct.unpack_from('<QQQ', image, at+16)
+            address, _, length = struct.unpack_from('<3' + word, image, at+(16 if wide else 12))
             runtime.append((address, address+length))
     if len(runtime) != 1: raise ValueError('Expected one process runtime section')
     loads, excluded = [], runtime[:]
     for i in range(phcount):
-        kind, flags, _, address, _, _, length, _ = struct.unpack_from('<II6Q', image, phoff+i*phsize)
+        if wide:
+            kind, flags, _, address, _, _, length, _ = struct.unpack_from('<II6Q', image, phoff+i*phsize)
+        else:
+            kind, _, address, _, _, length, flags, _ = struct.unpack_from('<8I', image, phoff+i*phsize)
         if kind == 1 and flags & 2: loads.append((address, address+length))
         if kind == 0x6474e552:
             # 4KiB is the conservative minimum of our supported ELF hosts.

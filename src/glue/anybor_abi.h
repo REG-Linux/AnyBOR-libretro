@@ -19,8 +19,16 @@
 
 #include <stdint.h>
 
-#if UINTPTR_MAX < UINT64_MAX
-#error AnyBOR requires a 64-bit target
+/* 32-bit targets: ARM and MIPS (o32) Linux, 2 GiB of user space */
+#if defined(__linux__) && (defined(__arm__) || \
+    (defined(__mips__) && !defined(__mips64) && defined(__MIPSEL__)))
+#define OBOR_ABI_32 1
+#else
+#define OBOR_ABI_32 0
+#endif
+
+#if UINTPTR_MAX < UINT64_MAX && !OBOR_ABI_32
+#error AnyBOR requires a 64-bit target, or 32-bit ARM or little-endian MIPS Linux
 #endif
 
 #ifdef __cplusplus
@@ -52,12 +60,21 @@ enum { OBOR_RESOURCE_FILE_OPEN = 1, OBOR_RESOURCE_FILE_CLOSE,
  * nothing is mapped with a file behind it.  16 TiB is measured free on
  * the runner and inside the 47-bit space macOS allows. */
 #define OBOR_ARENA_BASE_VA 0x100000000000ULL  /* 16 TiB */
-#elif defined(__aarch64__) || defined(__arm__) || (defined(__riscv) && __riscv_xlen == 64)
+#elif OBOR_ABI_32
+/* 32-bit: above the non-PIE executable's brk heap, below the top-down
+ * mmap area, and inside 2 GiB of user space (ARM 2G/2G split, MIPS kuseg).
+ * The module links at 0x20000000, just below. */
+#define OBOR_ARENA_BASE_VA 0x24000000UL       /* 576 MiB */
+#elif defined(__aarch64__) || (defined(__riscv) && __riscv_xlen == 64)
 #define OBOR_ARENA_BASE_VA 0x2A00000000ULL    /* 168 GiB */
 #else
 #define OBOR_ARENA_BASE_VA 0x2A000000000ULL   /* ~2.6 TiB */
 #endif
+#if OBOR_ABI_32
+#define OBOR_ARENA_MAX_SZ (512UL * 1024 * 1024)
+#else
 #define OBOR_ARENA_MAX_SZ (1536ULL * 1024 * 1024)
+#endif
 
 /* Runtimes build with -fvisibility=hidden; the ABI surface is the only
  * export. The glue only consumes declarations, where this is harmless. */

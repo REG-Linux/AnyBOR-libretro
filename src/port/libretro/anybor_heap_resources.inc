@@ -4,16 +4,22 @@
  * the block writer's at-most-two dense live-heap spans, excluding only the
  * unused top chunk interior. The manifest must describe real live allocations
  * and zero-filled body ranges wholly represented by that logical heap. */
-static const unsigned char *heap_resource_bytes(const void *source, uint64_t offset, uint64_t length)
+/* need: decode the bytes too, not only check that the span holds them */
+static const unsigned char *heap_resource_bytes(const void *source, uint64_t offset, uint64_t length,
+                                               int need)
 {
     obor_heap_sparse_header header;
+    if (!heap_source(source, sizeof(header))) return NULL;
     memcpy(&header, source, sizeof(header));
     const unsigned char *cursor = (const unsigned char *)source + sizeof(header);
     for (uint32_t i = 0; i < header.count; ++i) {
         obor_heap_sparse_span span;
+        if (!heap_source(cursor, sizeof(span))) return NULL;
         memcpy(&span, cursor, sizeof(span)); cursor += sizeof(span);
         if (offset >= span.offset && offset - span.offset <= span.length &&
-            length <= span.length - (offset - span.offset)) return cursor + offset - span.offset;
+            length <= span.length - (offset - span.offset))
+            return !need || heap_source(cursor + offset - span.offset, length) ?
+                cursor + offset - span.offset : NULL;
         cursor += span.length;
     }
     return NULL;
@@ -32,17 +38,17 @@ const void *obor_heap_resource_snapshot_read(const void *source, uint64_t length
         body - owner > allocation || bytes > allocation - (body - owner) ||
         !obor_heap_sparse_validate(source, length, arena_used)) return NULL;
     uint64_t offset = owner - OBOR_STACK_RESERVE;
-    const unsigned char *head = heap_resource_bytes(source, offset - sizeof(size_t), sizeof(size_t));
-    if (!head || !heap_resource_bytes(source, offset, allocation)) return NULL;
+    const unsigned char *head = heap_resource_bytes(source, offset - sizeof(size_t), sizeof(size_t), 1);
+    if (!head || !heap_resource_bytes(source, offset, allocation, 0)) return NULL;
     size_t bits; memcpy(&bits, head, sizeof(bits));
     size_t chunk_size = bits & ~FLAG_BITS;
     if (!(bits & CINUSE_BIT) || chunk_size < MIN_CHUNK_SIZE ||
         (chunk_size & CHUNK_ALIGN_MASK) || chunk_size - SIZE_T_SIZE != allocation) return NULL;
-    const unsigned char *next = heap_resource_bytes(source, offset + allocation, sizeof(size_t));
+    const unsigned char *next = heap_resource_bytes(source, offset + allocation, sizeof(size_t), 1);
     if (!next) return NULL;
     memcpy(&bits, next, sizeof(bits));
     if (!(bits & PINUSE_BIT)) return NULL;
-    return heap_resource_bytes(source, body - OBOR_STACK_RESERVE, bytes);
+    return heap_resource_bytes(source, body - OBOR_STACK_RESERVE, bytes, 1);
 }
 
 int obor_heap_resources_validate(const void *source, uint64_t length,
@@ -56,6 +62,7 @@ int obor_heap_resources_validate(const void *source, uint64_t length,
     uint64_t previous = 0;
     for (uint32_t i = 0; i < header.count; ++i) {
         obor_heap_sparse_span span;
+        if (!heap_source(cursor, sizeof(span))) return 0;
         memcpy(&span, cursor, sizeof(span)); cursor += sizeof(span);
         if (span.offset < previous || (!i && span.offset)) return 0;
         previous = span.offset + span.length; cursor += span.length;
@@ -65,13 +72,13 @@ int obor_heap_resources_validate(const void *source, uint64_t length,
         if (!obor_resource_restore_allocation(plan, i, &owner, &allocation)) continue;
         if (owner < OBOR_STACK_RESERVE + 2 * sizeof(size_t) || (owner & CHUNK_ALIGN_MASK)) return 0;
         uint64_t offset = owner - OBOR_STACK_RESERVE;
-        const unsigned char *head = heap_resource_bytes(source, offset - sizeof(size_t), sizeof(size_t));
-        if (!head || !heap_resource_bytes(source, offset, allocation)) return 0;
+        const unsigned char *head = heap_resource_bytes(source, offset - sizeof(size_t), sizeof(size_t), 1);
+        if (!head || !heap_resource_bytes(source, offset, allocation, 0)) return 0;
         size_t bits; memcpy(&bits, head, sizeof(bits));
         size_t chunk_size = bits & ~FLAG_BITS;
         if (!(bits & CINUSE_BIT) || chunk_size < MIN_CHUNK_SIZE ||
             (chunk_size & CHUNK_ALIGN_MASK) || chunk_size - SIZE_T_SIZE != allocation) return 0;
-        const unsigned char *next = heap_resource_bytes(source, offset + allocation, sizeof(size_t));
+        const unsigned char *next = heap_resource_bytes(source, offset + allocation, sizeof(size_t), 1);
         if (!next) return 0;
         memcpy(&bits, next, sizeof(bits));
         if (!(bits & PINUSE_BIT)) return 0;
@@ -79,7 +86,7 @@ int obor_heap_resources_validate(const void *source, uint64_t length,
     for (uint32_t i = 0; i < obor_resource_restore_count(plan); ++i) {
         uint32_t offset, bytes;
         if (!obor_resource_restore_range(plan, i, &offset, &bytes) || offset < OBOR_STACK_RESERVE) return 0;
-        const unsigned char *body = heap_resource_bytes(source, offset - OBOR_STACK_RESERVE, bytes);
+        const unsigned char *body = heap_resource_bytes(source, offset - OBOR_STACK_RESERVE, bytes, 1);
         if (!body) return 0;
         while (bytes >= sizeof(uint64_t)) {
             uint64_t value; memcpy(&value, body, sizeof(value));
@@ -89,6 +96,29 @@ int obor_heap_resources_validate(const void *source, uint64_t length,
         while (bytes--) if (*body++) return 0;
     }
     return 1;
+}
+
+/* Zero source over a page that already reads zero is skipped, so the copy
+ * does not commit arena pages the game never touched */
+static void heap_restore_piece(const obor_resource_restore *plan, uint64_t offset,
+                               const unsigned char *source, uint64_t length)
+{
+    if (!heap_source_zero) {
+        obor_resource_restore_copy(plan, (uint32_t)offset, source, (uint32_t)length);
+        return;
+    }
+    const unsigned char *arena = (const unsigned char *)OBOR_ARENA_BASE;
+    for (uint64_t at = 0, step; at < length; at += step) {
+        step = 4096 - (offset + at) % 4096;
+        if (step > length - at) step = length - at;
+        int skip = heap_source_zero(source + at, step);
+        for (uint64_t i = 0; skip && i < step; i += sizeof(uint64_t)) {
+            uint64_t word = 0;
+            memcpy(&word, arena + offset + at + i, step - i < sizeof(word) ? step - i : sizeof(word));
+            skip = !word;
+        }
+        if (!skip) obor_resource_restore_copy(plan, (uint32_t)(offset + at), source + at, (uint32_t)step);
+    }
 }
 
 int obor_heap_resources_restore(const void *source, uint64_t length,
@@ -102,9 +132,15 @@ int obor_heap_resources_restore(const void *source, uint64_t length,
     const unsigned char *cursor = (const unsigned char *)source + sizeof(header);
     for (uint32_t i = 0; i < header.count; ++i) {
         obor_heap_sparse_span span;
+        if (!heap_source(cursor, sizeof(span))) return 0;
         memcpy(&span, cursor, sizeof(span)); cursor += sizeof(span);
-        obor_resource_restore_copy(plan, (uint32_t)(OBOR_STACK_RESERVE + span.offset),
-            cursor, (uint32_t)span.length);
+        /* Streamed sources are copied and dropped 1 MiB at a time */
+        for (uint64_t done = 0, step; done < span.length; done += step) {
+            step = span.length - done < (1U << 20) ? span.length - done : (1U << 20);
+            if (!heap_source(cursor + done, step)) return 0;
+            heap_restore_piece(plan, OBOR_STACK_RESERVE + span.offset + done, cursor + done, step);
+            if (heap_source_done) heap_source_done(cursor + done, step);
+        }
         cursor += span.length;
     }
     return 1;

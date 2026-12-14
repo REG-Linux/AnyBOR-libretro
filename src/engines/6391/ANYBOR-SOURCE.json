@@ -9,7 +9,7 @@
       "upstream_sha256": "adfc28feba4d32bb3933b29fe55fd0a6aa746084704c3ee71fc3f732706b9aa4"
     },
     "Makefile.libretro": {
-      "distributed_sha256": "e7ce9ae7726b66483094246af700245a02613e31a5cb3fec9caaddf06c777ad1",
+      "distributed_sha256": "e732c7f07d46bc83219b0c89da7f4c22e24ff24f2f3db59f7d1d632d313ade24",
       "modified": true,
       "origin": "Project libretro build overlay",
       "summary": "Supply the shared libretro engine build and symbol-isolation rules.",
@@ -90,9 +90,9 @@
       "upstream_sha256": "5a69069cc1d8dfdec66dba09c2df2141d050ea2f564f2f8c0a199a7842ff8345"
     },
     "openborscript.c": {
-      "distributed_sha256": "9efa64ce5149056a41b21c261d9cc346ae68d493acdc180c6d1d71a3c41f9fcd",
+      "distributed_sha256": "6c892012c0010a2b90953676523b588432c9d96770936c9e1bc0d51f435e97be",
       "modified": true,
-      "summary": "Keep the dormant constant-lowering diagnostic compatible with the single-value instruction layout. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Compact compiler-only instruction records after resolving value ownership, preserving branch and export anchors, all mutable values and exactly-once pool cleanup. Supply native profile script APIs and translate numeric animation, attack, subtype and spawn IDs. Keep next-animation timestamps unchanged at the script boundary. Expose the reconstructed 6392 test profile's earlier backtotitle alias only in that profile. Retain shared interpreters through the last script reference while preserving independent variables, replacement and native callbacks. Track diagnostic comments independently so interpreter replacement can retain them. Resolve text-property names within the actual table bounds while preserving native numeric selectors. Reuse each text object's owned buffer when replacing its contents. Reject missing colourtable indices and keep selector arithmetic and table reads defined. Transfer loaded stream buffers through aligned local outputs while preserving native record layout and results. Close owned input files after stream loading and on buffer allocation failure. Preserve modified 6330 LNS script property numbering, result types, deferred loads and player state. Count scripted boss spawns in the counters used by each profile. Use the original path capacities when opening or saving script file streams. Preserve the native formatted text widths for script drawing and logging. Record complete input recording names within the selected profile's path capacities. Retain the original AI flag names, numeric selectors and delay factor result type. Return the native empty or failed result for unknown numeric player properties. Preserve historical entity property names, numbering and boomerang arguments by profile. Store legacy animation direction as a boolean for 5134 and 6119. Preserve the original default script wall lookup altitude by profile. Preserve historical system variable names, numeric selectors and coordinate writes by profile. Preserve the 32-bit representation of script-written player inputs in 5134 and 6119. Report a rewritten sprite file name to the sprite name index so that it starts again from the names the entries hold. Index script heap allocations by pointer so free() finds a node without scanning the heap list, and store arrays unnamed so removal does not scan one shared name bucket; ownership, allocation order and the shutdown dump are unchanged. Contributed by zanac (AnyBOR-libretro pull request 14). Hand freed script sprites and screens, with the mask the original released first, to the drawing queue's deferred release.",
+      "summary": "Keep the dormant constant-lowering diagnostic compatible with the single-value instruction layout. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Compact compiler-only instruction records after resolving value ownership, preserving branch and export anchors, all mutable values and exactly-once pool cleanup. Supply native profile script APIs and translate numeric animation, attack, subtype and spawn IDs. Keep next-animation timestamps unchanged at the script boundary. Expose the reconstructed 6392 test profile's earlier backtotitle alias only in that profile. Retain shared interpreters through the last script reference while preserving independent variables, replacement and native callbacks. Track diagnostic comments independently so interpreter replacement can retain them. Resolve text-property names within the actual table bounds while preserving native numeric selectors. Reuse each text object's owned buffer when replacing its contents. Reject missing colourtable indices and keep selector arithmetic and table reads defined. Transfer loaded stream buffers through aligned local outputs while preserving native record layout and results. Close owned input files after stream loading and on buffer allocation failure. Preserve modified 6330 LNS script property numbering, result types, deferred loads and player state. Count scripted boss spawns in the counters used by each profile. Use the original path capacities when opening or saving script file streams. Preserve the native formatted text widths for script drawing and logging. Record complete input recording names within the selected profile's path capacities. Retain the original AI flag names, numeric selectors and delay factor result type. Return the native empty or failed result for unknown numeric player properties. Preserve historical entity property names, numbering and boomerang arguments by profile. Store legacy animation direction as a boolean for 5134 and 6119. Preserve the original default script wall lookup altitude by profile. Preserve historical system variable names, numeric selectors and coordinate writes by profile. Preserve the 32-bit representation of script-written player inputs in 5134 and 6119. Report a rewritten sprite file name to the sprite name index so that it starts again from the names the entries hold. Index script heap allocations by pointer so free() finds a node without scanning the heap list, and store arrays unnamed so removal does not scan one shared name bucket; ownership, allocation order and the shutdown dump are unchanged. Contributed by zanac (AnyBOR-libretro pull request 14). Hand freed script sprites and screens, with the mask the original released first, to the drawing queue's deferred release. Read a missing player slot as empty and ignore writes to it, so scripts that loop past the last player keep running.",
       "topics": [
         "collision-selector-inputs",
         "colourtable-selector-bounds",
@@ -349,10 +349,11 @@
       "upstream_sha256": "5f5ff5c6916e54b4435b7a88136dc48d4617aaf5ffb318bc1672003449c8d295"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "a2451974eac6f4857c995e3317a2e2672d6492167c9474780489219fb2f0d484",
+      "distributed_sha256": "0b877e0e3d7754aba89b06356505bbe7ab065461f59a1622aae3ec43a18fa761",
       "modified": true,
-      "summary": "Look up the multiply blend table in place and test keyed rows eight pixels at a time, on the targets where each was measured; the drawn pixels are unchanged.",
+      "summary": "Look up the multiply blend table in place and test keyed rows eight pixels at a time, on the targets where each was measured; the drawn pixels are unchanged. Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "platform-integration",
         "record-dates-and-file-notices"
       ],
@@ -422,10 +423,11 @@
       "upstream_sha256": "2a3cf17d56f92f122ee229cb288fd45676cb72af5442626cb8a8d399e862aee8"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "f181e25824ae02e3236e29737f36961ed41a43fbb35db39afd76c79fbd26bef1",
+      "distributed_sha256": "1662b1817428f1822249aa60bad76477fcc9107a4c79f799f30dbea61bb4719a",
       "modified": true,
-      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Look up the multiply blend table in place for sprites, on the targets where it was measured; the drawn pixels are unchanged.",
+      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Look up the multiply blend table in place for sprites, on the targets where it was measured; the drawn pixels are unchanged. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
+        "blend-row-kernels",
         "encoded-sprite-safety",
         "platform-integration"
       ],
@@ -448,9 +450,12 @@
       "upstream_sha256": "fb2a7b1c0ab1c19182644e9b11448778cd3acb3310e428b3ee4e527f6c048b53"
     },
     "source/gamelib/transform.c": {
-      "distributed_sha256": "52f8f0fa1f6e97d819b3fd51f64cd3b3a6bd7bb40720fb7d9130cd48bdb156fd",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "0426fff3363bc3d14f2e3d952629a0919282f592542f14aba5dee1fbfbada28d",
+      "modified": true,
+      "summary": "Blend whole 32-bit water rows with screen, multiply or half through the shared row kernels, with results identical to the per-pixel path. Copy or blend scaled 32-bit sprite rows, shadows included, from each source row decoded once, with the pixel loop's stepping.",
+      "topics": [
+        "blend-row-kernels"
+      ],
       "upstream_sha256": "52f8f0fa1f6e97d819b3fd51f64cd3b3a6bd7bb40720fb7d9130cd48bdb156fd"
     },
     "source/gamelib/transform.h": {
