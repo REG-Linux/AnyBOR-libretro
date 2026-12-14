@@ -102,9 +102,6 @@ follows retrodiv's upstream. It adds:
 - **RAM reserve:** on Linux the core leaves 1/16 of RAM to the system, between
   32 and 128 MB, instead of a fixed 128 MB, so larger games fit on 512 MB
   devices.
-- **Frame timing:** with `OBOR_FRAME_TIMING=1` set, the core prints to stderr
-  every 300 frames how long logic, sprites by blend mode, screens and the
-  frontend took.
 - **Smaller core:** the licence dossier and the 3200x1800 loading artwork are
   no longer embedded, about 2.2 MB less. `NOTICE.txt` ships beside the core.
   A 960x540 loading image is added, and other sizes are resized from it or
