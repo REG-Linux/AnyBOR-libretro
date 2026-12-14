@@ -86,9 +86,10 @@ or binaries. See [licensing and redistribution](LICENSES.md) for the full scope.
 This fork builds the core for [REG Linux](https://github.com/REG-Linux) and
 follows retrodiv's upstream. It adds:
 
-- **musl and 32-bit ARM:** the engines build and link on musl Linux, and
-  `linux-armhf` targets 32-bit ARM hard-float with its own libco coroutines.
-  On arm64, the module stays inside a 39-bit user address space.
+- **musl, 32-bit ARM and MIPS:** the engines build and link on musl Linux.
+  `linux-armhf` targets 32-bit ARM hard-float and `linux-mipsel`
+  little-endian 32-bit MIPS (o32), each with its own libco coroutines. On
+  arm64, the module stays inside a 39-bit user address space.
 - **Build numbers in file names:** a bracketed number of 3000 or more, such as
   `[6391]`, selects that build. Older builds are written `[Build 2810]`.
 - **Missing player slots:** script reads of a player beyond the last slot
@@ -205,6 +206,8 @@ make TARGET=linux-riscv64        # GNU RISC-V64 LP64D cross toolchain
 make TARGET=linux-armhf          # GNU 32-bit ARM hard-float cross toolchain
 CC=arm-linux-musleabihf-gcc CXX=arm-linux-musleabihf-g++ \
   CONFIGURE_HOST=arm-linux-musleabihf make TARGET=linux-armhf  # musl
+CC=mipsel-linux-musl-gcc CXX=mipsel-linux-musl-g++ \
+  CONFIGURE_HOST=mipsel-linux-musl make TARGET=linux-mipsel     # MIPS, musl
 make TARGET=linux-aarch64 GLIBC_MAX=2.38  # optional GNU/Linux ABI ceiling
 ANDROID_NDK=/path/to/ndk make platform=android
 make platform=osx                # native macOS, x86-64 or ARM64

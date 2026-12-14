@@ -72,7 +72,7 @@ static int collect_segments(void);
  * on, so it must hug reality: only the live stack slice (not the 16 MB
  * region) and a measured-heap-based bound (no pak-size padding). */
 #define OBOR_STACK_BUDGET ((uint64_t)OBOR_STATE_STACK_WINDOW)
-#if defined(__aarch64__) || defined(__arm__)
+#if defined(__aarch64__) || defined(__arm__) || defined(__mips__)
 #define OBOR_STACK_HEAD (16ULL * 1024) /* cothread context page */
 #else
 #define OBOR_STACK_HEAD 4096ULL /* cothread context page */

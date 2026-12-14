@@ -171,7 +171,7 @@ def captured_image_ranges(image):
         return captured
     if image[:6] == b'\x7fELF\x02\x01':
         word, phoff_at, header_at, phent, shent = 'Q', 32, 54, 56, 64
-    elif image[:6] == b'\x7fELF\x01\x01':  # 32-bit ARM
+    elif image[:6] == b'\x7fELF\x01\x01':  # 32-bit ARM and MIPS
         word, phoff_at, header_at, phent, shent = 'I', 28, 42, 32, 40
     else:
         raise ValueError('Expected little-endian ELF64, ELF32 or PE32+')
