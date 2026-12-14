@@ -386,6 +386,35 @@ int                 max_backwalks       = MAX_BACKWALKS;
 int                 max_walks           = MAX_WALKS;
 int                 max_idles           = MAX_IDLES;
 int                 max_attack_types    = MAX_ATKS;
+
+/*
+ * Attack numbers read from model text select entries of tables allocated
+ * for max_attack_types. A number past the last entry names no valid slot.
+ */
+static int obor_model_attack_in_range(int number)
+{
+    return number >= 1 - STA_ATKS && number <= max_attack_types - STA_ATKS;
+}
+
+static int obor_model_attack_animation(const int *table, int number)
+{
+    if(!table || !obor_model_attack_in_range(number))
+    {
+        printf("Warning: Attack type %d exceeds max (%d).\n", number, max_attack_types - STA_ATKS);
+        return -1;
+    }
+    return table[number + STA_ATKS - 1];
+}
+
+static int obor_model_attack_type(int number)
+{
+    if(!obor_model_attack_in_range(number))
+    {
+        printf("Warning: Attack type %d exceeds max (%d). Using default.\n", number, max_attack_types - STA_ATKS);
+        return ATK_NORMAL;
+    }
+    return number + STA_ATKS - 1;
+}
 int                 max_freespecials    = MAX_SPECIALS;
 int                 max_follows         = MAX_FOLLOWS;
 int                 max_attacks         = MAX_ATTACKS;
@@ -1079,7 +1108,9 @@ int handle_txt_include(char *command, ArgList *arglist, char **fn, char *namebuf
     }
     else if(stricmp(command, "@filename") == 0)
     {
-        strcpy(namebuf, GET_ARGP(1));
+        /* Callers provide 128-byte name buffers. */
+        strncpy(namebuf, GET_ARGP(1), 127);
+        namebuf[127] = '\0';
         *fn = namebuf;
         return 4;
     }
@@ -2255,9 +2286,9 @@ void execute_onpain_script(entity *ent, int iType, int iReset)
         ScriptVariant_ChangeType(&tempvar, VT_PTR);
         tempvar.ptrVal = (VOID *)ent;
         Script_Set_Local_Variant(cs, "self",        &tempvar);
-        tempvar.lVal = (LONG)iType;
+        tempvar.ptrVal = (VOID *)(intptr_t)iType;
         Script_Set_Local_Variant(cs, "attacktype",   &tempvar);
-        tempvar.lVal = (LONG)iReset;
+        tempvar.ptrVal = (VOID *)(intptr_t)iReset;
         Script_Set_Local_Variant(cs, "reset",       &tempvar);
         Script_Execute(cs);
         //clear to save variant space
@@ -6607,7 +6638,7 @@ static int translate_ani_id(const char *value, s_model *newchar, s_anim *newanim
             {
                 tempInt = MAX_ATKS - STA_ATKS + 1;
             }
-            ani_id = animpains[tempInt + STA_ATKS - 1];
+            ani_id = obor_model_attack_animation(animpains, tempInt);
         }
     }
     else if(stricmp(value, "spain") == 0)   // If shock attacks don't knock opponent down, play this
@@ -6667,7 +6698,7 @@ static int translate_ani_id(const char *value, s_model *newchar, s_anim *newanim
             {
                 tempInt = MAX_ATKS - STA_ATKS + 1;
             }
-            ani_id = animfalls[tempInt + STA_ATKS - 1];
+            ani_id = obor_model_attack_animation(animfalls, tempInt);
         }
         newanim->bounce = 4;
     }
@@ -6730,7 +6761,7 @@ static int translate_ani_id(const char *value, s_model *newchar, s_anim *newanim
             {
                 tempInt = MAX_ATKS - STA_ATKS + 1;
             }
-            ani_id = animdies[tempInt + STA_ATKS - 1];
+            ani_id = obor_model_attack_animation(animdies, tempInt);
         }
     }
     else if(stricmp(value, "sdie") == 0)
@@ -6806,7 +6837,7 @@ static int translate_ani_id(const char *value, s_model *newchar, s_anim *newanim
             {
                 tempInt = MAX_ATKS - STA_ATKS + 1;
             }
-            ani_id = animrises[tempInt + STA_ATKS - 1];
+            ani_id = obor_model_attack_animation(animrises, tempInt);
         }
     }
     else if(stricmp(value, "riseattackb") == 0)
@@ -6866,7 +6897,7 @@ static int translate_ani_id(const char *value, s_model *newchar, s_anim *newanim
             {
                 tempInt = MAX_ATKS - STA_ATKS + 1;
             }
-            ani_id = animriseattacks[tempInt + STA_ATKS - 1];
+            ani_id = obor_model_attack_animation(animriseattacks, tempInt);
         }
     }
     else if(stricmp(value, "select") == 0)
@@ -7202,7 +7233,7 @@ static int translate_ani_id(const char *value, s_model *newchar, s_anim *newanim
             {
                 tempInt = MAX_ATKS - STA_ATKS + 1;
             }
-            ani_id = animblkpains[tempInt + STA_ATKS - 1];
+            ani_id = obor_model_attack_animation(animblkpains, tempInt);
         }
     }
     else if(stricmp(value, "duckattack") == 0)
@@ -10292,7 +10323,7 @@ s_model *load_cached_model(char *name, char *owner, char unload)
                     {
                         tempInt = MAX_ATKS - STA_ATKS + 1;
                     }
-                    attack.attack_type = tempInt + STA_ATKS - 1;
+                    attack.attack_type = obor_model_attack_type(tempInt);
                 }
                 break;
             case CMD_MODEL_ATTACKZ:
@@ -13576,7 +13607,8 @@ void load_level(char *filename)
             break;
         case CMD_LEVEL_MUSIC:
             value = GET_ARG(1);
-            strncpy(string, value, 128);
+            strncpy(string, value, sizeof(string) - 1);
+            string[sizeof(string) - 1] = '\0';
             musicOffset = atol(GET_ARG(2));
             if(loadingmusic)
             {
@@ -13673,7 +13705,8 @@ void load_level(char *filename)
                     goto lCleanup;
                 }
                 value = GET_ARG(1);
-                strcpy(bgPath, value);
+                strncpy(bgPath, value, sizeof(bgPath) - 1);
+                bgPath[sizeof(bgPath) - 1] = '\0';
                 bgl->oldtype = BGT_BACKGROUND;
             }
             else if(cmd == CMD_LEVEL_BGLAYER)
@@ -29750,16 +29783,20 @@ static int obor_arcade_can_join(int p)
  * Default inserts none). */
 static void obor_arcade_boot(void)
 {
-    const char *names[125];
+    obor_game_mode modes[125];
     int i, n;
     for(i = 0; i < num_difficulties && i < 125; i++)
-        names[i] = levelsets[i].name ? levelsets[i].name : "";
-    obor_report_sets(i, names);
+    {
+        modes[i].name = levelsets[i].name ? levelsets[i].name : "";
+        modes[i].lives = levelsets[i].lives;
+        modes[i].credits = levelsets[i].credits;
+    }
+    obor_report_sets(i, modes, noshare);
+    /* Coin Slots apply whenever the core accepts coins. */
+    if((obor_system_type || obor_allow_credits) && obor_coin_slots)
+        noshare = obor_coin_slots == 2;
     if(!obor_system_type)
         return;
-    /* Coin Slots: Shared or Individual replace the game's noshare. */
-    if(obor_coin_slots)
-        noshare = obor_coin_slots == 2;
     n = obor_credits_option > 0 ? obor_credits_option : obor_arcade_free();
     for(i = 0; i < 4; i++)
         obor_arcade_coins[i] = noshare ? n : 0;
@@ -29890,6 +29927,7 @@ static void obor_arcade_finish(void)
     int p;
     obor_arcade_playing = 0;
     obor_arcade_reselect = 0;
+    obor_report_set(-1);
     if(!obor_system_type || !noshare)
         return;
     for(p = 0; p < 4; p++)
@@ -29901,6 +29939,56 @@ static void obor_arcade_finish(void)
         player[p].credits = 0;
         player[p].hasplayed = 0;
     }
+}
+
+/* AnyBOR: the lives and credits a game starts with when its level-start script
+ * sets them. Only writes made by that script are read, and the first level of a
+ * game that makes them decides; what is spent later never changes the result. */
+static int obor_start_script;
+static int obor_start_reported[2];
+static int obor_start_amount[2];
+
+void obor_start_note(int kind, int p, int value)
+{
+    int i, spent = 0;
+    if(!obor_start_script || obor_start_reported[kind] || p < 0 || p >= 4)
+        return;
+    if(kind)
+    {
+        if(obor_credits_option || creditscheat)
+            return;
+        /* A player already in the game has spent one credit on joining. */
+        for(i = 0; i < 4; i++)
+            if(player[i].hasplayed && (!noshare || i == p))
+                spent++;
+        value += spent;
+    }
+    else if(obor_lives_option)
+        return;
+    if(!obor_start_amount[kind])
+        obor_start_amount[kind] = value > 0 ? value : -1;
+    else if(obor_start_amount[kind] != value)
+        obor_start_amount[kind] = -1;
+}
+
+static void obor_start_end(void)
+{
+    int kind;
+    obor_start_script = 0;
+    for(kind = 0; kind < 2; kind++)
+    {
+        if(obor_start_reported[kind] || !obor_start_amount[kind])
+            continue;
+        obor_start_reported[kind] = 1;
+        if(obor_start_amount[kind] > 0)
+            obor_report_start(kind, obor_start_amount[kind]);
+    }
+}
+
+static void obor_start_reset(void)
+{
+    memset(obor_start_reported, 0, sizeof(obor_start_reported));
+    memset(obor_start_amount, 0, sizeof(obor_start_amount));
 }
 
 /* AnyBOR: while a level is played, the core's credit button adds one credit to
@@ -31569,6 +31657,7 @@ int playlevel(char *filename)
     }
 
     //execute a script when level started
+    obor_start_script = 1;
     if(Script_IsInitialized(&level_script))
     {
         Script_Execute(&level_script);
@@ -31577,6 +31666,7 @@ int playlevel(char *filename)
     {
         Script_Execute(&(level->level_script));
     }
+    obor_start_end();
 
     while(!endgame)
     {
@@ -32002,6 +32092,8 @@ void playgame(int *players,  unsigned which_set, int useSavedGame)
     {
         CONTINUES = 5;
     }
+    obor_report_set(which_set);
+    obor_start_reset();
     if(obor_lives_option > 0)
         PLAYER_LIVES = obor_lives_option;
     else if(obor_lives_option < 0)

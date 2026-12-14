@@ -13,7 +13,8 @@ import re
 
 # name -> (kind, declaration prototype or variable definition, function definition)
 VARIABLES = ('obor_system_type', 'obor_screenshot_suppressed', 'obor_arcade_reselect', 'obor_allow_credits',
-             'obor_lives_option', 'obor_credits_option', 'obor_health_option', 'obor_unlock_all_modes')
+             'obor_lives_option', 'obor_credits_option', 'obor_health_option', 'obor_unlock_all_modes',
+             'obor_start_script')
 FUNCTIONS = {
     'obor_bonus': ('int obor_bonus(void);', 'int obor_bonus(void) { return @BONUS@; }'),
     'ob_gettrans': ('char *ob_gettrans(char *id);', 'char *ob_gettrans(char *id) { return id; }'),
@@ -26,14 +27,26 @@ FUNCTIONS = {
     'obor_cheat_action': ('int obor_cheat_action(int selector, int first);',
                           'int obor_cheat_action(int selector, int first)'
                           ' { return selector < first ? selector : selector < first + 3 ? selector : first + 3; }'),
+    'obor_arcade_free': ('int obor_arcade_free(void);', 'int obor_arcade_free(void) { return 0; }'),
+    'obor_arcade_insert': ('const char *obor_arcade_insert(int pool);',
+                           'const char *obor_arcade_insert(int pool) { (void)pool; return "INSERT COIN"; }'),
+    'capture_scan_pad': ('void capture_scan_pad(void);', 'void capture_scan_pad(void) {}'),
     'obor_cheat_apply': ('void obor_cheat_apply(void);', 'void obor_cheat_apply(void) {}'),
     'obor_lives_limit': ('void obor_lives_limit(void);', 'void obor_lives_limit(void) {}'),
     'obor_credit_insert': ('void obor_credit_insert(void);', 'void obor_credit_insert(void) {}'),
     'obor_arcade_first_credits': ('int obor_arcade_first_credits(int p);',
                                   'int obor_arcade_first_credits(int p) { (void)p; return @CONTINUES@; }'),
+    'obor_arcade_waiting_credits': ('int obor_arcade_waiting_credits(int p);',
+                                   'int obor_arcade_waiting_credits(int p) { (void)p; return @CONTINUES@; }'),
     'obor_arcade_can_join': ('int obor_arcade_can_join(int p);',
                              'int obor_arcade_can_join(int p) { (void)p; return 1; }'),
     'obor_arcade_set': ('int obor_arcade_set(void);', 'int obor_arcade_set(void) { return -1; }'),
+    'obor_report_set': ('#include <stdint.h>\nvoid obor_report_set(int32_t index);',
+                        'void obor_report_set(int32_t index) { (void)index; }'),
+    'obor_start_reset': ('void obor_start_reset(void);', 'void obor_start_reset(void) {}'),
+    'obor_start_end': ('void obor_start_end(void);', 'void obor_start_end(void) {}'),
+    'obor_start_note': ('void obor_start_note(int kind, int p, int value);',
+                        'void obor_start_note(int kind, int p, int value) { (void)kind; (void)p; (void)value; }'),
     'obor_arcade_select': ('void obor_arcade_select(void);', 'void obor_arcade_select(void) {}'),
     'obor_arcade_finish': ('void obor_arcade_finish(void);', 'void obor_arcade_finish(void) {}'),
     'obor_arcade_keep': ('void obor_arcade_keep(int save);', 'void obor_arcade_keep(int save) { (void)save; }'),

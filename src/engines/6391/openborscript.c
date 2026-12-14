@@ -89,6 +89,9 @@
 #include "scriptcommon.h"
 #include "anybor_pak_name.h"
 
+/* AnyBOR: defined in openbor.c. */
+void obor_start_note(int kind, int p, int value);
+
 Varlist global_var_list;
 Script *pcurrentscript = NULL; //used by local script functions
 List theFunctionList;
@@ -9918,6 +9921,7 @@ HRESULT openbor_changeplayerproperty(ScriptVariant **varlist , ScriptVariant **p
         if(SUCCEEDED(ScriptVariant_IntegerValue(arg, &ltemp)))
         {
             player[index].lives = (LONG)ltemp;
+            obor_start_note(0, index, (int)ltemp);
         }
         else
         {
@@ -9977,13 +9981,18 @@ HRESULT openbor_changeplayerproperty(ScriptVariant **varlist , ScriptVariant **p
     {
         if(SUCCEEDED(ScriptVariant_IntegerValue(arg, &ltemp)))
         {
+            /* Arcade credits belong to the machine. */
+            if(obor_system_type)
+                break;
             if(noshare)
             {
                 player[index].credits = (LONG)ltemp;
+                obor_start_note(1, index, (int)ltemp);
             }
             else
             {
                 credits = (LONG)ltemp;
+                obor_start_note(1, index, (int)ltemp);
             }
         }
         else
@@ -13742,16 +13751,26 @@ int mapstrings_textobjproperty(ScriptVariant **varlist, int paramCount)
 /* Bounded native text conversion; existing fixed storage is retained.
  * SPDX-License-Identifier: BSD-3-Clause
  * Copyright (c) 2026 retrodiv <retrodiv@proton.me> */
+/* Text past the storage limit is cut; the cut is reported like other engine warnings. */
+static void obor_textobj_truncated(long received, int limit)
+{
+    if(received > 0)
+        printf("Warning: settextobj text of %ld characters truncated to %d characters.\n", received, limit);
+    else
+        printf("Warning: settextobj text of more than %d characters truncated to %d characters.\n", limit, limit);
+}
+
 static int obor_textobj_store(s_textobj *object, const char *text)
 {
-    const char *end;
     char *stored;
     size_t length, capacity;
     const unsigned native_capacity = obor_script_text_limit(MAX_STR_VAR_LEN);
     if(!object || !text) return 0;
-    end = memchr(text, 0, native_capacity);
-    if(!end) return 0;
-    length = (size_t)(end - text);
+    /* Text of 64 or more characters is cut at the storage limit. */
+    for(length = 0; length < (size_t)(int)(native_capacity - 1) && text[length]; ++length)
+    {
+    }
+    if(length == (size_t)(int)(native_capacity - 1) && text[length]) obor_textobj_truncated(0, (int)(native_capacity - 1));
     stored = object->text;
     if(!stored)
     {
@@ -13791,17 +13810,19 @@ static int obor_textobj_format(ScriptVariant *value, char *buffer)
     case VT_STR:
         text = StrCache_GetIfPresent(value->strVal);
         if(!text) return 0;
-        written = snprintf(buffer, native_capacity, "%s", text);
+        if(!memchr(text, 0, native_capacity)) obor_textobj_truncated(0, (int)(native_capacity - 1));
+        written = snprintf(buffer, native_capacity, "%.*s", (int)(native_capacity - 1), text);
         break;
     default:
         written = snprintf(buffer, native_capacity, "<Unprintable VARIANT type.>");
         break;
     }
-    if(written < 0 || (unsigned)written >= native_capacity)
+    if(written < 0)
     {
         buffer[0] = 0;
         return 0;
     }
+    if((unsigned)written >= native_capacity) obor_textobj_truncated(written, (int)(native_capacity - 1));
     return 1;
 }
 
@@ -17459,6 +17480,19 @@ HRESULT openbor_recordinputs(ScriptVariant **varlist , ScriptVariant **pretvar, 
     return S_OK;
 }
 
+/* The select roster uses authored completion tiers rather than the engine's
+ * internal unlimited unlock value. Read the highest tier of selectable models. */
+static int obor_lns_roster_unlock_count(void)
+{
+    int count = 0;
+    for(int i = 0; model_cache && i < models_cached; ++i)
+    {
+        if(model_cache[i].selectable && model_cache[i].clearcount > count)
+            count = model_cache[i].clearcount;
+    }
+    return count;
+}
+
 // getsaveinfo(set, prop);
 HRESULT openbor_getsaveinfo(ScriptVariant **varlist , ScriptVariant **pretvar, int paramCount)
 {
@@ -17482,12 +17516,16 @@ HRESULT openbor_getsaveinfo(ScriptVariant **varlist , ScriptVariant **pretvar, i
     }
 
     prop = (char *)StrCache_Get(varlist[1]->strVal);
-    if((obor_profile_features & OBOR_PROFILE_LNS_6330) && cheatcode != 0 &&
+    if((obor_profile_features & OBOR_PROFILE_LNS_6330) &&
        0 == stricmp(prop, "times_completed"))
     {
-        ScriptVariant_ChangeType(*pretvar, VT_INTEGER);
-        (*pretvar)->lVal = (ltemp == 0) ? bonus : 0;
-        return S_OK;
+        int unlocked = obor_unlock_all_modes && selectScreen ? obor_lns_roster_unlock_count() : 0;
+        if(unlocked > 0 || cheatcode != 0)
+        {
+            ScriptVariant_ChangeType(*pretvar, VT_INTEGER);
+            (*pretvar)->lVal = ltemp == 0 ? (unlocked > 0 ? unlocked : bonus) : 0;
+            return S_OK;
+        }
     }
     slot = savelevel + ltemp;
 

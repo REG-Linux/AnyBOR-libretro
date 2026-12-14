@@ -173,8 +173,8 @@ saves an image; Off makes the engine's screenshot function write nothing.
 
 The video options menu shows Back on the line where the desktop original of each profile draws it, after Brightness, Gamma and Window Offset in their own lines. Selecting it returns to the options menu. The desktop rows that have no effect in a core are not drawn and the selector skips them.
 
-The System Type option is read when content loads. Default (Game Console)
-leaves every engine path unchanged. Arcade Machine replaces the title's PRESS
+The System Type option is read when content loads. Game-Defined (Game Console)
+uses the engine's menu and game startup. Arcade Machine replaces the title's PRESS
 START text with INSERT COIN while there are no credits and, with credits,
 draws PRESS START one menu line above that row and the credit count one line
 below it, admits Start only with a credit, sends Start
@@ -186,7 +186,7 @@ coins towards a credit that costs more than one coin are counted per pool.
 During play the status text of a player slot without a credit shows the
 insert text in place of GAME OVER, on an arcade machine and with Allow
 Inserting Coins On. Coin Slots Shared or Individual sets the engine's
-`noshare` when the arcade machine powers on. While coins are accepted and every
+`noshare` after reading the game's settings when coins are accepted. While coins are accepted and every
 player is out, a coin restores the countdown the engine set and a button
 press skips the rest of its current unit. A later selection within the same game charges only players who
 join there. The engine's pause trigger in its frame update does not open the
@@ -222,7 +222,7 @@ The controller vibration option governs engine haptic events. The controller bin
 
 ## Music buffer safety
 
-`969-music-buffer-null.patch` checks the music buffer before reading a sample.
+`7071-music-buffer-null.patch` checks the music buffer before reading a sample.
 It preserves the existing sample carryover, volume scaling and channel state.
 
 ## Loading screen presentation
@@ -292,7 +292,7 @@ POSIX namespace. The setting applies to every engine and the shared glue.
 The macOS targets reuse OpenBOR's own `DARWIN` branches, which upstream kept
 in `source/ramlib/ram.c` (mach memory queries instead of `sysinfo`) and in the
 script-visible platform constant, but which the Linux-only conditionals around
-them had disabled. `300-darwin-platform.patch` extends those conditionals per
+them had disabled. `1300-darwin-platform.patch` extends those conditionals per
 engine so the POSIX paths macOS also implements are compiled: case-insensitive
 loose-file search and `isRawData()` in `source/gamelib/packfile.c`,
 `O_BINARY`/`unistd.h` in `source/gamelib/packfile.h`, `dirent.h`,
@@ -466,7 +466,8 @@ Script sprite-array queries and updates validate argument slots, animation and
 frame extents, and loaded sprite-table entries before use. Valid coordinates,
 sprite selection and profile-specific return values are preserved. Stored names are
 read and copied within their allocated spans. Shared filename buffers and
-nodes retain their alias behavior.
+nodes retain their alias behavior. Queueing a sprite by a negative or
+out-of-table index draws nothing.
 
 ## Empty player slot safety
 
@@ -1171,6 +1172,14 @@ render layer. Loaded panels, optional layers and repeated entries retain
 their bindings and offsets. Sanitizer fixtures exercise these boundaries
 in every engine with a dynamic panel table.
 
+## Text buffer bounds
+
+Level background and music names, the music name set by a script, included
+file names and the names of sounds and music files are copied into fixed
+buffers. A name that does not fit is cut at the buffer end and terminated, or,
+for a sound sample name, refused as an unreadable sample. Names that fit are
+handled as before.
+
 ## Model attack type bounds
 
 Optional model `defense normalN` and `offense normalN` entries are checked
@@ -1178,7 +1187,10 @@ against their allocated table extent before accessing it. Each profile retains
 its mapping and any extra slot reserved by its model allocation. An entry
 outside the supported extent is ignored with a warning in the engine log,
 including its file, command and configured limit. Valid entries retain the
-engine's existing behavior.
+engine's existing behavior. Attack numbers in animation names and in attack box
+commands are checked against the same extent: an animation name outside it is
+an invalid animation name and an attack box falls back to the default attack
+type, with a warning in the engine log.
 
 ## Session relative filesystem
 
@@ -1546,7 +1558,8 @@ native return values are preserved; longer messages have a bounded terminator.
 Legacy preprocessor string scanners reject end-of-input, unfinished escapes and
 fixed token overflow before consuming an invalid byte. The dynamic-string engine
 keeps its existing complete-source-view implementation and receives the same
-malformed-input regression coverage.
+malformed-input regression coverage. An identifier longer than the token
+buffer is cut at the buffer end, with the engine's existing warning.
 
 The script parser releases owned temporary parameter storage after rejecting a
 macro definition or call. Diagnostics retain the selected profile's argument
@@ -1739,6 +1752,10 @@ Replacing a text object's contents reuses its existing owned storage in the
 older fixed-buffer implementations. Repeated updates retain that allocation. The earlier reuse path and later exact-size replacement path keep
 their native behavior; tests check ownership across every retained profile.
 
+Text of 64 or more characters given to a text object is cut at 63
+characters and a warning with the received length is written to the engine log;
+shorter text is stored unchanged.
+
 In the 3400 and 3741 trees, fixed text storage includes the string terminator
 and preserves native padding when contents change. Unavailable storage leaves
 an existing owner intact. Queries for an object without text, and fixed-table
@@ -1797,6 +1814,14 @@ Unknown-property diagnostics stop at the mapping table's declared length.
 A table does not need a trailing null sentinel; rejected names retain their
 normal return and error behavior without reading unrelated storage.
 Native sanitizer checks cover each affected script entry-point macro.
+
+## Script callback value width
+
+The pain callback stores its attack type and reset flag in a value that holds a
+pointer. The modified source assigns the whole pointer-width field, sign-extending
+the 32-bit argument, so the script sees the same number on 32-bit and 64-bit hosts
+instead of the argument combined with the upper half of the previous pointer.
+No other callback argument is affected.
 
 ## Encoded sprite safety
 
@@ -2164,6 +2189,16 @@ the completed logical deletion and its result remain valid.
 Entities and arrays can share the same variable collection. Releasing one
 owner keeps the collection alive for the others, including a model-copy
 callback that borrows the previous entity's collection.
+
+A registry of chained buckets maps each array handle to its collection.
+Static engine data is part of every save state and rewind frame, so the
+registry has a fixed 4096 buckets (32 KiB on 64-bit targets): 65536 buckets
+would add 512 KiB to every state while making lookups with tens of thousands
+of live arrays only slightly faster. A multiplicative hash of the handle
+address spreads arrays evenly over the buckets. Lookups compare addresses
+only, so bucket order is never observable. The multiplicative hash was
+contributed by zanac in
+[pull request 19](https://github.com/retrodiv/AnyBOR-libretro/pull/19).
 
 ## Text table ownership
 

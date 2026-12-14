@@ -68,6 +68,9 @@
 #include <limits.h>
 #include <stdint.h>
 
+/* AnyBOR: defined in openbor.c. */
+void obor_start_note(int kind, int p, int value);
+
 Varlist global_var_list;
 Script *pcurrentscript = NULL; //used by local script functions
 List theFunctionList;
@@ -9352,6 +9355,7 @@ HRESULT openbor_changeplayerproperty(ScriptVariant **varlist , ScriptVariant **p
         if(SUCCEEDED(ScriptVariant_IntegerValue(arg, &ltemp)))
         {
             player[index].lives = (LONG)ltemp;
+            obor_start_note(0, index, (int)ltemp);
         }
         else
         {
@@ -9411,13 +9415,18 @@ HRESULT openbor_changeplayerproperty(ScriptVariant **varlist , ScriptVariant **p
     {
         if(SUCCEEDED(ScriptVariant_IntegerValue(arg, &ltemp)))
         {
+            /* Arcade credits belong to the machine. */
+            if(obor_system_type)
+                break;
             if(noshare)
             {
                 player[index].credits = (LONG)ltemp;
+                obor_start_note(1, index, (int)ltemp);
             }
             else
             {
                 credits = (LONG)ltemp;
+                obor_start_note(1, index, (int)ltemp);
             }
         }
         else
@@ -9704,6 +9713,7 @@ static HRESULT obor_ncc_openbor_changeplayerproperty(ScriptVariant **varlist , S
         if(SUCCEEDED(ScriptVariant_IntegerValue(arg, &ltemp)))
         {
             player[index].lives = (LONG)ltemp;
+            obor_start_note(0, index, (int)ltemp);
         }
         else
         {
@@ -9763,13 +9773,18 @@ static HRESULT obor_ncc_openbor_changeplayerproperty(ScriptVariant **varlist , S
     {
         if(SUCCEEDED(ScriptVariant_IntegerValue(arg, &ltemp)))
         {
+            /* Arcade credits belong to the machine. */
+            if(obor_system_type)
+                break;
             if(noshare)
             {
                 player[index].credits = (LONG)ltemp;
+                obor_start_note(1, index, (int)ltemp);
             }
             else
             {
                 credits = (LONG)ltemp;
+                obor_start_note(1, index, (int)ltemp);
             }
         }
         else

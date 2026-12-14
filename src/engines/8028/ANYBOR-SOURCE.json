@@ -17,7 +17,7 @@
       "upstream_sha256": null
     },
     "openbor.c": {
-      "distributed_sha256": "ffb94a27de0dd53cac48fca5305b6b8dccbadddb2ec48c98b363fbc9ae73a14e",
+      "distributed_sha256": "f972bf0871eadf66e1be5cafc629f355485ca307fcbd82be8e4baf886cf5e105",
       "modified": true,
       "summary": "Apply the port's engine corrections and select the PC video configuration on macOS. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Bound raw palette stores to the declared allocation while retaining its native in-range layout and complete input reads. Leave multiplayer slots without a selected model available to join even if game scripts preassign lives to them. Let a missing basename-only PAK self-check read the active frontend content after it has been validated and prepared. Allocate each model's animation pointer table through the highest animation index that model uses, and bound cache, copy and cleanup paths to that capacity. Move a grown table to new storage and repoint every cached model and entity that shares it before releasing the old table; entity repointing contributed by zanac (AnyBOR-libretro pull request 18). Ignore optional defense and offense entries outside the configured attack-type range with a log warning before accessing their tables. Yield after each newly completed model during explicit model-list or level preparation, and defer states until that preparation has cleaned up its intermediate parsers and handles. Use four independent RetroPad devices and per-device mappings. Place player state in aligned storage for PE SIMD reads. Yield to the frontend and decoder workers while asynchronous movies are pending. Grow each collision collection's pointer table only through its highest author-facing slot. Return a defined null result for absent colourmap models or tables while retaining valid palette fallback. Keep selected palette-conversion reads bounded and reject missing maps or flags, while preserving unselected slots and native allocation failure callbacks. Check destination animation capacity when retaining an animation across model changes, preserving the native fallback and timing. Access script-container pointer slots with byte copies, preserving record layout, pointer values and native copy/cleanup order. Pointer-slot allocation and release accept byte storage without imposing pointer alignment on a packed field. Release each sprite owner once and complete cleanup independently of alias counts. Preserve native sprite-map capacity policies, check allocation extents and retain existing storage and capacity when growth is unavailable. Validate sprite-node allocations and release partial resources without changing existing owners. Check cached sprite availability before reading metadata and ignore cache requests for absent nodes. Capture explicit shutdown failure text before cleanup and bound legacy diagnostic formatting. Receive layer screen outputs in naturally aligned storage before assigning the packed member. Index the sprite map by file name so loadsprite() finds a cached sprite without comparing every loaded one; the entries of a name are checked in the order the scan met them. Contributed by zanac (AnyBOR-libretro pull request 14).",
       "topics": [
@@ -52,6 +52,7 @@
         "restored-player-names",
         "rise-action-inputs",
         "saved-script-input",
+        "script-callback-value-width",
         "script-container-alignment",
         "script-text-object-ownership",
         "script-variable-ownership",
@@ -88,7 +89,7 @@
       "upstream_sha256": "e3891b5810d35f0584af98f9eb3dd6f7f2305a7185d0f6ffcbca3f1cfacd6964"
     },
     "openborscript.c": {
-      "distributed_sha256": "2ccecd91e7da3de7560b58e6c42600e61b4c1126a7f5e43069cc91438213ba80",
+      "distributed_sha256": "d56d11ea457fd1fd5f6c5f68d607fef5752d1e635f811ebb659c536e43d89bc4",
       "modified": true,
       "summary": "Dispatch native string mapping through explicitly tagged compiled call targets. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Compact compiler-only instruction records after resolving value ownership, preserving branch and export anchors, all mutable values and exactly-once pool cleanup. Retain shared interpreters through the last script reference while preserving independent variables, replacement and native callbacks. Track diagnostic comments independently so interpreter replacement can retain them. Resolve text-property names within the actual table bounds while preserving native numeric selectors. Read a missing colourtable index as 0 and keep selector arithmetic and table reads defined. Index script heap allocations by pointer so free() finds a node without scanning the heap list, and store arrays unnamed so removal does not scan one shared name bucket; ownership, allocation order and the shutdown dump are unchanged. Report a rewritten sprite file name to the sprite name index so that it starts again from the names the entries hold. Contributed by zanac (AnyBOR-libretro pull request 14). Hand freed script sprites and screens, with the mask the original released first, to the drawing queue's deferred release. Read a missing player slot as empty and ignore writes to it, so scripts that loop past the last player keep running.",
       "topics": [
@@ -97,6 +98,7 @@
         "defense-query-input-bounds",
         "four-player-controls",
         "logical-profile-compatibility",
+        "platform-integration",
         "player-property-inputs",
         "queued-script-image-release",
         "record-dates-and-file-notices",
@@ -347,11 +349,13 @@
       "upstream_sha256": "1532aa5470a37b10b3ded3778399de8e64ba407124204789dc290083a4f53732"
     },
     "source/gamelib/screen32.c": {
-      "distributed_sha256": "270234c204317d6e370154014fb73667aec84113df05c789da82752172f59f59",
+      "distributed_sha256": "c1b739b76df165aa8f6d3ee24055c3654e3dcbab74a8fa751d3c1f4ab51dd61b",
       "modified": true,
-      "summary": "Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
+      "summary": "Look up the multiply blend table in place and test keyed rows eight pixels at a time, on the targets where each was measured; the drawn pixels are unchanged. Blend screen, multiply and half rows through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
-        "blend-row-kernels"
+        "blend-row-kernels",
+        "platform-integration",
+        "record-dates-and-file-notices"
       ],
       "upstream_sha256": "d69a29810c89cbf421a723c1eb78ae2a6bbf1f4ccfab304d0a3a0e9b532a4b19"
     },
@@ -413,13 +417,14 @@
       "upstream_sha256": "160dc24d8b7db9726c29fca911d506dd36c1462eb2b40fc6251a8b381f53d74e"
     },
     "source/gamelib/spriteq.c": {
-      "distributed_sha256": "7cd1787a1edb9223da27800fbcf90544cda749ba160aef0042455cbb7687e1c0",
+      "distributed_sha256": "39d432d9b5c292f45eaadb38eeff83c1113e2c5bd1806e4d37947d78af455b70",
       "modified": true,
       "summary": "Keep unavailable sprite images out of the drawing queue while retaining native requests, ordering and copied draw methods. Release a script sprite or screen freed while queued once no queued entry refers to it, so the queued drawing reads intact memory.",
       "topics": [
         "logical-profile-compatibility",
         "queued-script-image-release",
         "record-dates-and-file-notices",
+        "sprite-array-input-bounds",
         "unavailable-sprite-images"
       ],
       "upstream_sha256": "9ef1f0944c1fcae6e3ad37e0303ea6fdb72c0bc6bf580086bd3f2ab18a3fdf7f"
@@ -444,12 +449,13 @@
       "upstream_sha256": "fc095a69ae5411127dc09cbddadcbf39a94dc8a1a0bb10b5fb434cb7385dd5b9"
     },
     "source/gamelib/spritex8p32.c": {
-      "distributed_sha256": "1d1e4998fbd30404fd8de46964f588a6e7832d2315c1e4329439bca49d2692b6",
+      "distributed_sha256": "b29d9f71e895d1e4acaa9369b240afa6c8e4f69dd45f767e83cea624b2a5f4fc",
       "modified": true,
-      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
+      "summary": "Advance optional mask rows during top clipping only when a mask exists, preserving indexed sprite pixels. Look up the multiply blend table in place for sprites, on the targets where it was measured; the drawn pixels are unchanged. Blend screen, multiply and half sprite runs through the shared row kernels, with results identical to the per-pixel blend functions.",
       "topics": [
         "blend-row-kernels",
-        "encoded-sprite-safety"
+        "encoded-sprite-safety",
+        "platform-integration"
       ],
       "upstream_sha256": "b12956d4e68a449432ff435bed488cfc276fd52b417d4b45c9f883563a58c20c"
     },
@@ -498,9 +504,13 @@
       "upstream_sha256": "c100dcbcc5b2f7f486ed5707a358bf480564a2d0dc4f65738dd3c0c29871107b"
     },
     "source/gamelib/types.h": {
-      "distributed_sha256": "2540de17aca7d0a0280aaa3235f645f5051ca5b38c59074aa162c7ddb47b49c9",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "79041a2a3befbbeba97998390d2c02189b1d9841c85705fb17ac42239d99f5f5",
+      "modified": true,
+      "summary": "Declare the draw-method one-bit flags unsigned so the constant assignments the engine already writes store the intended value. Declare the in-place multiply blend lookup and the targets that use it.",
+      "topics": [
+        "platform-integration",
+        "record-dates-and-file-notices"
+      ],
       "upstream_sha256": "2540de17aca7d0a0280aaa3235f645f5051ca5b38c59074aa162c7ddb47b49c9"
     },
     "source/gamelib/vga.h": {
@@ -925,9 +935,13 @@
       "upstream_sha256": "7dea0de0f286d884fc5bc918d92ea9e44f55dfc72169b8051617ff1729b8bf2a"
     },
     "source/preprocessorlib/pp_lexer.c": {
-      "distributed_sha256": "a874cc0a23ec5c1ff92994ec55e17c103147810a915f7531f5aae0ef1f6df4bc",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "8285da07a95bac4e7debf9aa4c12c27cd857f9f7a876fcf7ac77110199e5ce74",
+      "modified": true,
+      "summary": "Reject incomplete or oversized fixed-size string tokens before consuming an invalid source or token byte.",
+      "topics": [
+        "record-dates-and-file-notices",
+        "script-preprocessor-safety"
+      ],
       "upstream_sha256": "a874cc0a23ec5c1ff92994ec55e17c103147810a915f7531f5aae0ef1f6df4bc"
     },
     "source/preprocessorlib/pp_lexer.h": {
@@ -1062,12 +1076,13 @@
       "upstream_sha256": "4ac5a8f1cde462dfbb991b1bd83926005a82472477273f97152a587905d876bb"
     },
     "source/scriptlib/Lexer.c": {
-      "distributed_sha256": "34629eaa05aad1341a0a76a93de223bcf9b141c4400ba4029456751277167783",
+      "distributed_sha256": "97e962499599916ce51ca42fd6043c1440c185bd1bd3d36df109808da291e7ef",
       "modified": true,
       "summary": "Keep script tokenization bounded and propagate preprocessing failure. Report terminal preprocessing failure with the resource and position before parking the engine coroutine.",
       "topics": [
         "record-dates-and-file-notices",
-        "script-parser-table-safety"
+        "script-parser-table-safety",
+        "script-preprocessor-safety"
       ],
       "upstream_sha256": "717fecd14553754474bd6de6f8ca30a22c7071d9c87601a0ec603f293ac30036"
     },

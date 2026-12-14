@@ -27,7 +27,7 @@
 extern "C" {
 #endif
 
-#define OBOR_ABI_VERSION 16u
+#define OBOR_ABI_VERSION 17u
 
 #define OBOR_EXIT_MEMORY_FAULT (-2)
 #define OBOR_LOW_RAM_MESSAGE "Not enough RAM to run this game."
@@ -135,6 +135,19 @@ typedef struct {
 } obor_numeric_override;
 
 typedef struct {
+    const char *name;
+    int32_t lives;
+    int32_t credits;
+} obor_game_mode;
+
+enum {
+    OBOR_CHEAT_ENERGY = 1u << 0,
+    OBOR_CHEAT_IMPLACABLE = 1u << 1,
+    OBOR_CHEAT_MULTIHIT = 1u << 2,
+    OBOR_CHEAT_TOD = 1u << 3
+};
+
+typedef struct {
     uint8_t     state_build_identity[32];
     uint32_t    abi_version;   /* glue sets = OBOR_ABI_VERSION */
     const char *pak_path;      /* absolute path to the .pak — or, with
@@ -191,23 +204,29 @@ typedef struct {
     int32_t health;
     int32_t energy;
     /* DIP Switches System Type, a session value that is not part of a savestate:
-     * 0 = Default (Game Console), the game as its original build runs it;
+     * 0 = Game-Defined (Game Console), the game as its original build runs it;
      * -1 = Arcade Machine with the game's set menu; n > 0 = Arcade Machine
      * started directly in the n-th set of levels.txt (the set menu when the game
      * has fewer sets). */
     int32_t system_type;
-    /* Receives the names of the game's sets, in levels.txt order, once the
+    /* Receives the game's native settings, in levels.txt order, once the
      * engine has read levels.txt. The strings are valid only during the call.
      * May be NULL. */
-    void (*sets_loaded)(uint32_t count, const char *const *names);
+    void (*sets_loaded)(uint32_t count, const obor_game_mode *modes, int32_t noshare);
     /* DIP Switches Coins Per Credit, a session value that is not part of a
      * savestate and is used only with an Arcade Machine System Type: n > 0 =
      * n coins for each credit, 0 = free play, -n = n credits for each coin. */
     int32_t coins_per_credit;
-    /* DIP Switches Coin Slots, a session value that is not part of a savestate
-     * and is used only with an Arcade Machine System Type: 0 = the game's
-     * noshare, 1 = one shared credit pool, 2 = one credit pool per player. */
+    /* DIP Switches Coin Slots, a session value that is not part of a savestate.
+     * With coins enabled: 0 = the game's noshare, 1 = one shared credit pool,
+     * 2 = one credit pool per player. */
     int32_t coin_slots;
+    /* Zero-based active mode, or -1 on return to the menu. May be NULL. */
+    void (*set_selected)(int32_t index);
+    uint32_t extra_cheats;
+    /* The lives (kind 0) or credits (kind 1) a game starts with, when its
+     * level-start script sets them over the values of levels.txt. May be NULL. */
+    void (*start_amount)(int32_t kind, int32_t value);
 } obor_boot_info;
 
 /* Every function below is implemented by each linked engine object and wired
