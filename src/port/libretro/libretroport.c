@@ -68,6 +68,7 @@ char screenShotsDir[MAX_FILENAME_LEN] = { "ScreenShots" };
 /* ------------------------------------------------------------- state --- */
 
 unsigned long long obor_clock_us;
+unsigned long long obor_frames_run OBOR_RUNTIME;
 unsigned char obor_pad[4][16];
 int obor_snd_bits = 16, obor_snd_rate = 44100, obor_snd_started;
 uint32_t obor_profile_build;
@@ -869,6 +870,7 @@ int32_t obor_run_frame(void)
         return 1;
     }
     obor_clock_us += FRAME_US;
+    ++obor_frames_run;
     frame_ready = 0;
     while (!frame_ready && engine_alive)
         switch_to_engine();

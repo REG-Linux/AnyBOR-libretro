@@ -117,6 +117,18 @@ follows retrodiv's upstream. It adds:
   BUNDLED_CODECS=1` takes libpng, zlib and libarchive from the system but
   builds the codecs from `src/deps/`, so the sysroot needs no PIC codec
   archives.
+- **Lower memory for large games:** the Smart state's sprite cache takes 1/32
+  of RAM, between 8 and 128 MB. A save or load with no other capture in the
+  previous 120 frames keeps no codec cache afterwards. A save skips the
+  decoded copy as well. When the frontend asks for the size of such a save
+  only, it gets the compressed size plus 1/4 instead of the whole 64 MiB
+  buffer. Rewind, run-ahead and frontends that poll the size every frame
+  keep the full size. The copy of the engines' startup data stores only
+  non-zero pages. Such a load checks every compressed block first, then
+  decodes the heap 1 MiB at a time straight into the game, so it never holds
+  the whole decoded state. Rebuilt sprites are staged LZ4-packed in at most
+  half the spare RAM; the rest are checked while preparing and rebuilt in
+  place after the copy.
 
 REG-Linux contributions are BSD-3-Clause; [LICENSES.md](LICENSES.md) lists the
 files. Report problems with these changes in this fork's issue tracker.

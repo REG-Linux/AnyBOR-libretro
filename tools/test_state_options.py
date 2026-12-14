@@ -279,9 +279,9 @@ def main():
             if (header['codecs'] is None) != (expected == MODES[3]):
                 raise RuntimeError("compression transport selection changed: " + label)
             if 'OBOR_LOAD_AT' not in options and header['codecs'] is not None:
-                # Off retains compact initial slots (LZ4) and writes changed
-                # blocks raw. Unchanged slots must not be required to expand.
-                codec = 1 if expected[1] == 'On' else 0
+                # A lone save is one-shot: every block uses the initial
+                # codec, Deflate with compression On and LZ4 with it Off.
+                codec = 2 if expected[1] == 'On' else 1
                 if not header['codecs'][codec]:
                     raise RuntimeError("mutable codec selection changed: " + label + " " + str(header))
             print("PASS", profile, label, "writer=" + str(header["version"]), flush=True)

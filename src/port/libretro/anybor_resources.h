@@ -54,6 +54,9 @@ obor_resource_restore *obor_resources_prepare_restore_snapshot(const void *manif
  * adopt the target catalog. Its checked bodies describe the committed target;
  * callers may use them only after establishing a new write-watch epoch.
  * A raw state supplies NULL and clears the catalog without touching the cache. */
+size_t obor_ram_spare(void);
+/* Commit under the resource lock: deferred bodies use the materializer */
+obor_resource_catalog *obor_resources_restore_commit(obor_resource_restore *plan);
 void obor_resources_adopt(obor_resource_catalog *target);
 /* Test control for a genuinely empty derived cache before a cold restore. */
 void obor_resources_clear_cache(void);

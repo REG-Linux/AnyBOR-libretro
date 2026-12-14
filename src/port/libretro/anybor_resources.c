@@ -14,6 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <stdint.h>
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 
 extern void *__real_malloc(size_t);
 extern void __real_free(void *);
@@ -120,6 +124,21 @@ void obor_resources_close(void)
     resource_path[0] = 0;
 }
 
+/* Sprite cache: 1/32 of RAM, 8-128 MiB. Misses rebuild from the PAK,
+ * and a fixed 128 MiB kept 512 MB devices from loading larger games. */
+static size_t resource_cache_limit(void)
+{
+#if defined(__linux__)
+    long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGESIZE);
+    if (pages > 0 && page > 0) {
+        uint64_t limit = (uint64_t)pages * (uint64_t)page / 32;
+        if (limit < (8U << 20)) limit = 8U << 20;
+        if (limit < OBOR_RESOURCE_CACHE_LIMIT) return (size_t)limit;
+    }
+#endif
+    return OBOR_RESOURCE_CACHE_LIMIT;
+}
+
 static int resource_context_open(void)
 {
     if (resources) return 1;
@@ -138,7 +157,7 @@ static int resource_context_open(void)
     resources->source = obor_resource_source_create(&reader, &resource_allocator);
     if (!resources->source) goto fail;
     resources->materializer = obor_resource_materializer_create(resources->source,
-        &resource_allocator, OBOR_RESOURCE_CACHE_LIMIT);
+        &resource_allocator, resource_cache_limit());
     if (!resources->materializer) goto fail;
     resources->catalog = obor_resource_catalog_create(resources->materializer,
         &resource_allocator, obor_arena_base(), OBOR_ARENA_MAX_SZ);
@@ -296,8 +315,11 @@ obor_resource_restore *obor_resources_prepare_restore_snapshot(const void *manif
         obor_resource_catalog_forget_proofs(resources->catalog);
         unchanged = NULL;
     }
-    obor_resource_restore *plan = obor_resource_restore_prepare_snapshot(resources->catalog,
-        manifest, size, used, unchanged, context, snapshot_read, snapshot);
+    /* Stage within half the spare RAM; the rest is rebuilt at commit */
+    size_t spare = obor_ram_spare();
+    obor_resource_restore *plan = obor_resource_restore_prepare_bounded(resources->catalog,
+        manifest, size, used, unchanged, context, snapshot_read, snapshot,
+        spare == SIZE_MAX ? SIZE_MAX : spare / 2);
     resource_unlock();
     return plan;
 }
@@ -309,6 +331,15 @@ obor_resource_restore *obor_resources_prepare_restore(const void *manifest,
     return obor_resources_prepare_restore_snapshot(manifest, size, used, unchanged,
                                                   context, empty_cache, NULL, NULL);
 }
+obor_resource_catalog *obor_resources_restore_commit(obor_resource_restore *plan)
+{
+    if (!resources) return obor_resource_restore_commit(plan);
+    resource_lock();
+    obor_resource_catalog *target = obor_resource_restore_commit(plan);
+    resource_unlock();
+    return target;
+}
+
 void obor_resources_adopt(obor_resource_catalog *target)
 {
     if (!resources) { obor_resource_catalog_destroy(target); return; }

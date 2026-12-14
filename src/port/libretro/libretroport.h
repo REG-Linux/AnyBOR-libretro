@@ -101,6 +101,8 @@ void obor_test_fault_phase(const char *phase);
 
 /* Emulated clock (microseconds). Advanced by frame yields and sleeps. */
 extern unsigned long long obor_clock_us;
+/* Frames run in this process; unlike the clock, a load never rewinds it */
+extern unsigned long long obor_frames_run;
 
 /* Yield one frame to the frontend (called by video_copy_screen / the
  * sleep-liveness path). Never returns until the frontend asks for the

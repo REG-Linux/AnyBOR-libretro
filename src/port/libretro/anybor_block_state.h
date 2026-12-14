@@ -78,6 +78,9 @@ void obor_block_state_set_compaction(obor_block_state *, int enabled);
  * never supplies restore data. Unsupported/small/single-CPU cases stay serial.
  * Disabled by default. Detailed per-block clocks also retain the serial path. */
 void obor_block_state_set_worker(obor_block_state *, int enabled);
+/* One-shot encode: no decoded copy is kept, so the next capture compares
+ * nothing. Destroy the state after reading its image. */
+void obor_block_state_set_transient(obor_block_state *, int enabled);
 /* No caller output is modified on failure. Capacity overflow is a failure,
  * never a truncated or history-dependent image. */
 int obor_block_state_encode(obor_block_state *state, const obor_block_source *source,
@@ -125,6 +128,15 @@ const void *obor_block_state_image(const obor_block_state *state, uint32_t *used
 /* Decode/validate into private cache memory before an engine restore commits.
  * Failure invalidates the cache, and never touches engine memory. */
 int obor_block_state_decode(obor_block_state *state, const void *image, uint32_t size);
+/* Streamed one-shot load: check the image and every block checksum in
+ * place, keeping no decoded copy. The image must stay unchanged until the
+ * last block read; forget/destroy ends the stream. */
+int obor_block_state_stream(obor_block_state *, const void *image, uint32_t size,
+                            uint32_t *raw_size);
+/* All-zero blocks are not written: read them only when nonzero says so.
+ * Returns the block's length, 0 on failure. */
+int obor_block_state_stream_nonzero(const obor_block_state *, uint32_t block);
+uint32_t obor_block_state_stream_block(obor_block_state *, uint32_t block, void *output);
 const void *obor_block_state_raw(const obor_block_state *state, uint32_t *size);
 /* Changed decoded blocks relative to the preceding cache image. This alone
  * does NOT describe writes the engine made since that image was captured. */

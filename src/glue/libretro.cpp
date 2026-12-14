@@ -97,6 +97,10 @@ static char g_error_path[4096];
 static uint32_t g_error_pixels[OBOR_ERROR_WIDTH * OBOR_ERROR_HEIGHT];
 static uint32_t g_state_capacity;
 static bool g_variable_state_size;
+/* retro_run calls; unlike g_frame_no, a load never moves it back */
+static unsigned long g_runs OBOR_RUNTIME = 2;
+static unsigned long g_size_query_run OBOR_RUNTIME, g_size_answer_run OBOR_RUNTIME;
+static size_t g_size_answer OBOR_RUNTIME;
 static bool g_loading, g_loading_done, g_loading_ok, g_loading_cancel;
 static bool g_loading_first, g_loading_retry;
 static void *g_loading_stack, *g_loading_context, *g_loading_frontend;
@@ -2162,6 +2166,7 @@ static bool boot_engine(void)
 void retro_reset(void)
 {
     g_reverse_has_snapshot = false;
+    g_size_answer_run = 0;
     if (g_loading) {
         struct retro_game_info info = {};
         char path[sizeof(g_error_path)];
@@ -2433,6 +2438,7 @@ static bool run_game_tick(bool frontend_rewind, bool deliver_video)
     ginput_init();
     trace_init();
     if (p_startup_complete()) g_frame_no++;
+    ++g_runs;
     if (g_trace) {
         fprintf(g_trace, "f=%ld run\n", g_frame_no);
         fflush(g_trace);
@@ -2941,27 +2947,55 @@ static void glue_collect_segments(void)
 }
 #endif
 
+/* The pristine copy keeps only non-zero 4 KiB chunks plus a bitmap, and the
+ * restore clears zero chunks only once written: the idle engines' static
+ * data then stays untouched instead of costing its full size twice. */
+enum { PRISTINE_CHUNK = 4096 };
+
+static size_t pristine_chunks(size_t size)
+{
+    return (size + PRISTINE_CHUNK - 1) / PRISTINE_CHUNK;
+}
+
+static const uint8_t g_pristine_zero[PRISTINE_CHUNK] = {0};
+
+static bool pristine_zero(const uint8_t *p, size_t n)
+{
+    return !memcmp(p, g_pristine_zero, n);
+}
+
 static void pristine_capture(void)
 {
     if (g_pristine)
         return;
     glue_collect_segments();
-    size_t total = 0;
+    size_t chunks = 0, stored = 0;
     for (int i = 0; i < g_ngsegs2; i++) {
         obor_dbg("pristine: seg %d vaddr=%p size=%zu", i,
                  (void *)g_gsegs2[i].vaddr, (size_t)g_gsegs2[i].size);
-        total += g_gsegs2[i].size;
+        const uint8_t *base = (const uint8_t *)g_gsegs2[i].vaddr;
+        for (size_t at = 0; at < g_gsegs2[i].size; at += PRISTINE_CHUNK, ++chunks) {
+            size_t n = g_gsegs2[i].size - at < PRISTINE_CHUNK ? g_gsegs2[i].size - at : PRISTINE_CHUNK;
+            if (!pristine_zero(base + at, n)) stored += n;
+        }
     }
-    g_pristine = (uint8_t *)malloc(total);
-    obor_dbg("pristine: %d segs, %zu bytes, buf=%p", g_ngsegs2, total,
-             (void *)g_pristine);
+    size_t map = (chunks + 7) / 8;
+    g_pristine = (uint8_t *)calloc(1, map + stored);
+    obor_dbg("pristine: %d segs, %zu of %zu chunks stored, buf=%p", g_ngsegs2,
+             stored / PRISTINE_CHUNK, chunks, (void *)g_pristine);
     if (!g_pristine)
         return;
-    uint8_t *p = g_pristine;
+    uint8_t *data = g_pristine + map;
+    size_t chunk = 0;
     for (int i = 0; i < g_ngsegs2; i++) {
-        obor_dbg("pristine: copying seg %d", i);
-        memcpy(p, (void *)g_gsegs2[i].vaddr, g_gsegs2[i].size);
-        p += g_gsegs2[i].size;
+        const uint8_t *base = (const uint8_t *)g_gsegs2[i].vaddr;
+        for (size_t at = 0; at < g_gsegs2[i].size; at += PRISTINE_CHUNK, ++chunk) {
+            size_t n = g_gsegs2[i].size - at < PRISTINE_CHUNK ? g_gsegs2[i].size - at : PRISTINE_CHUNK;
+            if (pristine_zero(base + at, n)) continue;
+            g_pristine[chunk / 8] |= (uint8_t)(1u << (chunk % 8));
+            memcpy(data, base + at, n);
+            data += n;
+        }
     }
     obor_dbg("pristine: capture done");
 }
@@ -2972,11 +3006,23 @@ static void pristine_restore(void)
         return;
     glue_regs r;
     glue_save(&r);
-    const uint8_t *p = r.pristine;
+    size_t chunks = 0;
+    for (int i = 0; i < r.nsegments; i++)
+        chunks += pristine_chunks(r.segments[i].size);
+    const uint8_t *map = r.pristine, *data = r.pristine + (chunks + 7) / 8;
+    size_t chunk = 0;
     for (int i = 0; i < r.nsegments; i++) {
         obor_dbg("pristine: restoring seg %d", i);
-        memcpy((void *)r.segments[i].vaddr, p, r.segments[i].size);
-        p += r.segments[i].size;
+        uint8_t *base = (uint8_t *)r.segments[i].vaddr;
+        for (size_t at = 0; at < r.segments[i].size; at += PRISTINE_CHUNK, ++chunk) {
+            size_t n = r.segments[i].size - at < PRISTINE_CHUNK ? r.segments[i].size - at : PRISTINE_CHUNK;
+            if (map[chunk / 8] & (1u << (chunk % 8))) {
+                memcpy(base + at, data, n);
+                data += n;
+            } else if (!pristine_zero(base + at, n)) {
+                memset(base + at, 0, n);
+            }
+        }
     }
     glue_load(&r);
     obor_dbg("pristine: restore done");
@@ -4056,18 +4102,38 @@ size_t retro_serialize_size(void)
     if (g_loading) return g_state_capacity;
     if (!g_booted)
         return 0;
+    size_t capacity;
     if (g_variable_state_size)
     {
         uint32_t size = p_serialize_size();
         if (queue_state_fault()) return 0;
-        return size < g_state_capacity ? g_state_capacity : size;
+        capacity = size < g_state_capacity ? g_state_capacity : size;
+    } else {
+        /* The frontend can keep its first rewind allocation across Reset.
+         * A learned heap peak must not silently change that session contract. */
+        if (!g_state_capacity)
+            g_state_capacity = p_serialize_size();
+        if (queue_state_fault()) return 0;
+        capacity = g_state_capacity;
     }
-    /* The frontend can keep its first rewind allocation across Reset.
-     * A learned heap peak must not silently change that session contract. */
-    if (!g_state_capacity)
-        g_state_capacity = p_serialize_size();
-    if (queue_state_fault()) return 0;
-    return g_state_capacity;
+    /* A lone save gets the measured image plus 1/4, not the whole transport;
+     * the capture that follows reuses it. Rewind sizes its buffer at start,
+     * and run-ahead or a polling frontend asks every frame: those keep the
+     * full capacity. One frame always gets one answer. */
+    if (g_size_answer_run == g_runs && g_size_answer)
+        return g_size_answer < capacity ? g_size_answer : capacity;
+    bool lone = g_runs - g_size_query_run > 1;
+    g_size_query_run = g_runs;
+    g_size_answer_run = g_runs;
+    g_size_answer = capacity;
+    if (lone && capacity && g_frame_no >= 120 && !g_capture_cadence.agreement &&
+        p_startup_complete()) {
+        uint32_t exact = p_serialize(NULL, 0);
+        if (queue_state_fault()) return 0;
+        size_t padded = ((size_t)exact + exact / 4 + 0xfffff) & ~(size_t)0xfffff;
+        if (exact && padded < capacity) g_size_answer = padded;
+    }
+    return g_size_answer;
 }
 
 static constexpr uint32_t kRawStateMagic = 0x3153424fU; /* OBS1 */
@@ -4246,6 +4312,7 @@ bool retro_unserialize(const void *data, size_t size)
 {
     ginput_init();
     obor_capture_cadence_reset(&g_capture_cadence);
+    g_size_answer_run = 0;
     obor_profile_init();
     uint64_t profile_begin = obor_profile_now();
     /* Even a glue-level rejection invalidates caller ownership. A rewind pop

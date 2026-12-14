@@ -53,6 +53,7 @@ extern uintptr_t __stack_chk_guard;
 #include "anybor_macho.h"
 #else
 #include <link.h>
+#include <sys/mman.h>
 #include <unistd.h>
 #endif
 
@@ -1163,9 +1164,11 @@ static int32_t unserialize_impl(const void *buf, uint32_t size, int *committed)
         state_resource_plan = NULL;
         return 0;
     }
-    obor_resources_adopt(resource_plan ? obor_resource_restore_commit(resource_plan) : NULL);
+    obor_resources_adopt(resource_plan ? obor_resources_restore_commit(resource_plan) : NULL);
+    int bodies_ok = !resource_plan || !obor_resource_restore_failed(resource_plan);
     obor_resource_restore_destroy(resource_plan);
     state_resource_plan = NULL;
+    if (!bodies_ok) return 0;
     obor_test_fault_phase("load-heap");
     memcpy(stack_dst, stack_src, (size_t)h.stack_len);
 
@@ -1221,6 +1224,137 @@ static int32_t unserialize_impl(const void *buf, uint32_t size, int *committed)
 #endif
 }
 
+#if defined(__linux__)
+#define OBOR_STATE_STREAMED_LOAD 1
+void obor_heap_source_hooks(int (*)(const void *, uint64_t), void (*)(const void *, uint64_t),
+                            int (*)(const void *, uint64_t));
+
+/* Streamed one-shot load: blocks are decoded into a reserved view only when
+ * read, and heap blocks are dropped once copied, so a large state never
+ * needs its whole decoded size in RAM. Zero blocks stay untouched pages. */
+static unsigned char *stream_view OBOR_RUNTIME;
+static size_t stream_view_size OBOR_RUNTIME;
+static uint32_t stream_size OBOR_RUNTIME;
+static unsigned char *stream_filled OBOR_RUNTIME;
+/* Heap blocks decoded on demand stay below a small budget: callers use each
+ * returned pointer before the next read. The eager prefix is never dropped. */
+#define STREAM_HEAP_BUDGET (256U)
+static uint64_t stream_heap OBOR_RUNTIME;
+static uint32_t stream_heap_blocks OBOR_RUNTIME;
+
+static int stream_range(const void *at, uint64_t length, uint64_t *offset)
+{
+    uintptr_t base = (uintptr_t)stream_view, p = (uintptr_t)at;
+    if (!stream_view || p < base || p - base > stream_size ||
+        length > stream_size - (p - base)) return 0;
+    *offset = p - base;
+    return 1;
+}
+
+static void stream_done(const void *at, uint64_t length);
+
+static int stream_fill(const void *at, uint64_t length)
+{
+    uint64_t offset;
+    if (!stream_range(at, length, &offset)) return 0;
+    if (!length) return 1;
+    uint32_t first = (uint32_t)(offset / OBOR_BLOCK_STATE_BLOCK);
+    uint32_t last = (uint32_t)((offset + length - 1) / OBOR_BLOCK_STATE_BLOCK);
+    if (stream_heap && offset >= stream_heap &&
+        stream_heap_blocks + (last - first + 1) > STREAM_HEAP_BUDGET) {
+        stream_done(stream_view + stream_heap, stream_size - stream_heap);
+        stream_heap_blocks = 0;
+    }
+    for (uint32_t b = first; b <= last; ++b) {
+        unsigned char bit = (unsigned char)(1U << (b % 8));
+        if (stream_filled[b / 8] & bit) continue;
+        if (obor_block_state_stream_nonzero(coded_cache, b)) {
+            if (!obor_block_state_stream_block(coded_cache, b,
+                    stream_view + (size_t)b * OBOR_BLOCK_STATE_BLOCK)) return 0;
+            if (stream_heap) ++stream_heap_blocks;
+        }
+        stream_filled[b / 8] |= bit;
+    }
+    return 1;
+}
+
+/* Whether every block under the range is all zero */
+static int stream_zero(const void *at, uint64_t length)
+{
+    uint64_t offset;
+    if (!length || !stream_range(at, length, &offset)) return 0;
+    uint32_t last = (uint32_t)((offset + length - 1) / OBOR_BLOCK_STATE_BLOCK);
+    for (uint32_t b = (uint32_t)(offset / OBOR_BLOCK_STATE_BLOCK); b <= last; ++b)
+        if (obor_block_state_stream_nonzero(coded_cache, b)) return 0;
+    return 1;
+}
+
+/* Copied heap bytes: give their pages back and decode again if reread */
+static void stream_done(const void *at, uint64_t length)
+{
+    uint64_t offset;
+    long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0 || !stream_range(at, length, &offset)) return;
+    uint64_t begin = (offset + (uint64_t)page - 1) / (uint64_t)page * (uint64_t)page;
+    uint64_t end = (offset + length) / (uint64_t)page * (uint64_t)page;
+    if (end <= begin) return;
+    madvise(stream_view + begin, (size_t)(end - begin), MADV_DONTNEED);
+    uint32_t last = (uint32_t)((end - 1) / OBOR_BLOCK_STATE_BLOCK);
+    for (uint32_t b = (uint32_t)(begin / OBOR_BLOCK_STATE_BLOCK); b <= last; ++b)
+        stream_filled[b / 8] &= (unsigned char)~(1U << (b % 8));
+}
+
+static void stream_close(void)
+{
+    obor_heap_source_hooks(NULL, NULL, NULL);
+    if (stream_view) munmap(stream_view, stream_view_size);
+    __real_free(stream_filled);
+    stream_view = NULL;
+    stream_filled = NULL;
+    stream_view_size = 0;
+    stream_size = 0;
+    stream_heap = 0;
+    stream_heap_blocks = 0;
+    obor_block_state_forget(coded_cache);
+}
+
+static int32_t unserialize_streamed(const void *image, uint32_t size, int *committed)
+{
+    uint32_t raw_size = 0;
+    long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0 || !obor_block_state_stream(coded_cache, image, size, &raw_size))
+        return 0;
+    int32_t result = 0;
+    stream_view_size = ((size_t)raw_size + (size_t)page - 1) / (size_t)page * (size_t)page;
+    void *view = mmap(NULL, stream_view_size, PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    stream_filled = __real_calloc(((size_t)raw_size / OBOR_BLOCK_STATE_BLOCK + 8) / 8, 1);
+    if (view == MAP_FAILED || !stream_filled) {
+        if (view != MAP_FAILED) munmap(view, stream_view_size);
+        goto done;
+    }
+    stream_view = view;
+    stream_size = raw_size;
+    /* Decode everything before the heap now; the heap is read on demand */
+    obs_header h;
+    if (raw_size < sizeof(h) || !stream_fill(stream_view, sizeof(h))) goto done;
+    memcpy(&h, stream_view, sizeof(h));
+    uint64_t eager = raw_size;
+    if ((h.version == OBS_STABLE_RESOURCE_VERSION || h.version == OBS_ALIGNED_RESOURCE_VERSION) &&
+        h.heap_len <= raw_size) eager = raw_size - h.heap_len;
+    if (!stream_fill(stream_view, eager)) goto done;
+    /* Droppable heap pages start past the last eager block */
+    stream_heap = ((eager + OBOR_BLOCK_STATE_BLOCK - 1) / OBOR_BLOCK_STATE_BLOCK) * OBOR_BLOCK_STATE_BLOCK;
+    stream_heap = (stream_heap + (uint64_t)page - 1) / (uint64_t)page * (uint64_t)page;
+    if (stream_heap >= raw_size) stream_heap = 0;
+    obor_heap_source_hooks(stream_fill, stream_done, stream_zero);
+    result = unserialize_impl(stream_view, raw_size, committed);
+done:
+    stream_close();
+    return result;
+}
+#endif
+
 #include "anybor_state_padding.h"
 
 /* These contexts and the recovery point live on the frontend stack. In
@@ -1254,6 +1388,11 @@ static void execute_state(void *context)
         if (call->ranges) call->ranges->count = 0;
         obor_test_fault_phase("save");
         int padding_done = 0;
+        if (!call->buffer && call->operation == 1) {
+            /* Size query for a one-shot capture: encode once, copy later */
+            call->result = coded_requested() ? measure_coded() : 0;
+            return;
+        }
         call->result = coded_requested() && call->operation == 1 ?
             serialize_coded(call->buffer, call->size) :
             serialize_impl(call->buffer, call->size, call->ranges, &padding_done);
@@ -1273,14 +1412,26 @@ static void execute_state(void *context)
         obor_test_fault_phase("load");
         uint32_t magic = 0;
         if (call->buffer && call->size >= sizeof(magic)) memcpy(&magic, call->buffer, sizeof(magic));
+        int one_shot = coded_one_shot();
+        if (coded_measured) obor_state_coded_discard();
+        /* Nothing decoded to reuse, e.g. right after RetroArch's undo save */
+        if (!coded_cache || !obor_block_state_raw(coded_cache, NULL)) one_shot = 1;
         if (magic == OBOR_BLOCK_STATE_MAGIC) {
+#if OBOR_STATE_STREAMED_LOAD
+            if (one_shot && obor_state_option("OBOR_STATE_STREAM_LOAD", 1)) {
+                if (coded_create())
+                    call->result = unserialize_streamed(call->buffer, call->size, &call->committed);
+            } else
+#endif
             if (coded_create() && obor_block_state_decode(coded_cache, call->buffer, call->size)) {
                 uint32_t raw_size;
                 const void *raw = obor_block_state_raw(coded_cache, &raw_size);
                 call->result = unserialize_impl(raw, raw_size, &call->committed);
             }
         } else call->result = unserialize_impl(call->buffer, call->size, &call->committed);
-        if (call->result) coded_watch_restored_resources();
+        /* A load outside rewind keeps no decoded copy */
+        if (call->result && one_shot) obor_state_coded_discard();
+        else if (call->result) coded_watch_restored_resources();
         else obor_state_coded_forget();
         if (!call->result && call->committed)
             obor_fault_abort(OBOR_FAULT_STATE, 0);
@@ -1312,7 +1463,12 @@ static int protected_state_call(state_call *call, const char *phase)
     /* A recovered source fault can bypass the encoder's ordinary epilogue.
      * Drain its private helper on the owner before reuse or engine teardown,
      * after leaving the signal/exception handler and restoring the coroutine. */
-    if (!returned) obor_state_coded_forget();
+    if (!returned) {
+#if OBOR_STATE_STREAMED_LOAD
+        if (stream_view) stream_close();
+#endif
+        obor_state_coded_forget();
+    }
     return returned;
 }
 

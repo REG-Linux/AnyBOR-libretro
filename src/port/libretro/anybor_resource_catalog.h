@@ -82,6 +82,12 @@ obor_resource_restore *obor_resource_restore_prepare(obor_resource_catalog *,
 obor_resource_restore *obor_resource_restore_prepare_snapshot(obor_resource_catalog *,
         const void *manifest, uint32_t manifest_size, uint32_t arena_used,
         obor_resource_unchanged, void *context, obor_resource_snapshot_read, void *snapshot);
+/* Stage at most budget bytes. Other bodies are rebuilt once here to prove
+ * them, then again into the arena at commit; failed reports a commit miss. */
+obor_resource_restore *obor_resource_restore_prepare_bounded(obor_resource_catalog *,
+        const void *manifest, uint32_t manifest_size, uint32_t arena_used,
+        obor_resource_unchanged, void *context, obor_resource_snapshot_read, void *snapshot,
+        size_t budget);
 /* Copy ordinary heap spans while preserving body holes; then fill staged
  * bodies and adopt the target catalog. Only call after ALL state preflights.
  * The source's logical omitted ranges must be zero and covered by the ordinary
@@ -91,6 +97,7 @@ void obor_resource_restore_copy(const obor_resource_restore *, uint32_t offset,
 obor_resource_catalog *obor_resource_restore_commit(obor_resource_restore *);
 void obor_resource_restore_destroy(obor_resource_restore *);
 size_t obor_resource_restore_staged(const obor_resource_restore *);
+int obor_resource_restore_failed(const obor_resource_restore *);
 /* Access sorted omitted ranges for independent snapshot-span validation. */
 uint32_t obor_resource_restore_count(const obor_resource_restore *);
 int obor_resource_restore_range(const obor_resource_restore *, uint32_t index,

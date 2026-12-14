@@ -37,6 +37,12 @@ static uint64_t coded_resource_generation OBOR_RUNTIME;
 static obor_resource_mask_range *coded_previous_mask OBOR_RUNTIME;
 static uint32_t coded_previous_mask_count OBOR_RUNTIME;
 static uint32_t coded_previous_mask_capacity OBOR_RUNTIME;
+/* One-shot: a capture or load with no other capture in the last 120 frames
+ * keeps no codec cache, sparing the 64 MiB image and the decoded copy. */
+static unsigned long long coded_last_capture OBOR_RUNTIME;
+static int coded_captured OBOR_RUNTIME;
+static unsigned long long coded_measured_at OBOR_RUNTIME;
+static uint32_t coded_measured OBOR_RUNTIME;
 #if defined(_WIN32)
 static unsigned char coded_dirty_pages[(OBOR_ARENA_MAX_SZ / 4096 + 7) / 8] OBOR_RUNTIME;
 static int coded_windows_tracking OBOR_RUNTIME;
@@ -45,6 +51,12 @@ static int coded_windows_tracking OBOR_RUNTIME;
 static int coded_requested(void)
 {
     return obor_state_coded_enabled();
+}
+
+static int coded_one_shot(void)
+{
+    if (!obor_state_option("OBOR_STATE_ONE_SHOT", 1)) return 0;
+    return !coded_captured || obor_frames_run - coded_last_capture > 120;
 }
 
 static uint32_t coded_capacity(void)
@@ -74,6 +86,7 @@ void obor_state_coded_forget(void)
 void obor_state_coded_discard(void)
 {
     obor_state_coded_forget();
+    coded_measured = 0;
     obor_block_state_destroy(coded_cache);
     coded_cache = NULL;
     coded_image_capacity = 0;
@@ -213,9 +226,34 @@ static int coded_unchanged(void *opaque, uint32_t offset, uint32_t length)
     return 0;
 }
 
+/* Copy out a measured image that is discarded next, returning each copied
+ * MiB to the system, so the image and the frontend copy never both stay. */
+static void coded_copy_release(void *buffer, const void *image, uint32_t used)
+{
+#if defined(__linux__)
+    long native_page = sysconf(_SC_PAGESIZE);
+    uintptr_t page = native_page > 0 ? (uintptr_t)native_page : 4096;
+    for (uint32_t at = 0; at < used;) {
+        uint32_t n = used - at < (1U << 20) ? used - at : (1U << 20);
+        obor_state_copy_heap((unsigned char *)buffer + at, (const unsigned char *)image + at, n);
+        uintptr_t lo = ((uintptr_t)image + at + page - 1) & ~(page - 1);
+        uintptr_t hi = ((uintptr_t)image + at + n) & ~(page - 1);
+        if (hi > lo) madvise((void *)lo, hi - lo, MADV_DONTNEED);
+        at += n;
+    }
+#else
+    obor_state_copy_heap(buffer, image, used);
+#endif
+}
+
+/* preparation: 0 capture, 1 prepare the cache, 2 measure a one-shot image */
 static uint32_t update_coded(void *buffer, uint32_t size, int preparation)
 {
-    if ((!preparation && !buffer) || size < coded_capacity() || !collect_segments() ||
+    int measure = preparation == 2;
+    if (measure) preparation = 0;
+    int transient = !preparation && (measure || coded_one_shot());
+    if ((!preparation && !buffer && !measure) || (size < coded_capacity() && !transient) ||
+        !collect_segments() ||
         __atomic_load_n(&obor_live_threads, __ATOMIC_SEQ_CST) > 0 || !coded_create())
         return 0;
     ensure_boot_id();
@@ -275,7 +313,7 @@ static uint32_t update_coded(void *buffer, uint32_t size, int preparation)
     if (!page) { long native_page = sysconf(_SC_PAGESIZE); if (native_page > 0) page = (size_t)native_page; }
     uint64_t rounded = page ? (extent + page - 1) / page * page : 0;
     uint64_t maximum = OBOR_ARENA_MAX_SZ - (heap_lo() - OBOR_ARENA_BASE_VA);
-    if (rounded && rounded <= maximum &&
+    if (!transient && rounded && rounded <= maximum &&
         (obor_write_watch_epoch() || obor_write_watch_start((void *)(uintptr_t)heap_lo(),
                                                             (size_t)rounded, (size_t)maximum)) &&
         obor_write_watch_extend((size_t)rounded)) source.tracking = coded_epoch != 0;
@@ -329,6 +367,7 @@ static uint32_t update_coded(void *buffer, uint32_t size, int preparation)
     int pool_compact = obor_state_option("OBOR_STATE_POOL_COMPACT", OBOR_STATE_DEFAULT_ENABLED);
     int block_profile_enabled = !preparation && block_profile && !strcmp(block_profile, "1");
     obor_block_state_set_clock(coded_cache, block_profile_enabled ? state_timing_now : NULL);
+    obor_block_state_set_transient(coded_cache, transient);
     obor_block_state_set_compaction(coded_cache, !preparation && pool_compact);
     /* Keep explicit serial/helper overrides for attribution. The platform
      * default uses work measured in the preceding call of the same phase;
@@ -357,7 +396,8 @@ static uint32_t update_coded(void *buffer, uint32_t size, int preparation)
     const void *image = obor_block_state_image(coded_cache, &used);
     if (!image || used > size) return 0;
     uint64_t codec_end = resource_begin ? state_timing_now() : 0;
-    if (!preparation) obor_state_copy_heap(buffer, image, used);
+    if (transient && !measure) coded_copy_release(buffer, image, used);
+    else if (!preparation && !measure) obor_state_copy_heap(buffer, image, used);
     uint64_t copy_end = resource_begin ? state_timing_now() : 0;
     if (block_profile_enabled) {
         obor_block_timing timing;
@@ -394,6 +434,18 @@ static uint32_t update_coded(void *buffer, uint32_t size, int preparation)
                 (unsigned long long)changed.compact_written,
                 (unsigned long long)changed.compact_reclaimed);
     }
+    if (!measure) {
+        coded_captured = 1;
+        coded_last_capture = obor_frames_run;
+    }
+    if (transient) {
+        /* The image is complete; keep it only for the capture it measured */
+        if (measure) {
+            coded_measured = used;
+            coded_measured_at = obor_frames_run;
+        } else obor_state_coded_discard();
+        return used;
+    }
     coded_previous_count = source.count;
     coded_resource_generation = source.resource_generation;
     memcpy(coded_previous_parts, source.part, source.count * sizeof(coded_part));
@@ -427,4 +479,27 @@ static uint32_t update_coded(void *buffer, uint32_t size, int preparation)
 }
 
 static uint32_t serialize_coded(void *buffer, uint32_t size)
-{ return update_coded(buffer, size, 0); }
+{
+    uint32_t used = 0;
+    const void *image = coded_measured && coded_measured_at == obor_frames_run ?
+        obor_block_state_image(coded_cache, &used) : NULL;
+    if (image && used == coded_measured && used <= size) {
+        /* The engine has not run since the frontend asked for the size */
+        coded_copy_release(buffer, image, used);
+        coded_captured = 1;
+        coded_last_capture = obor_frames_run;
+        obor_state_coded_discard();
+        return used;
+    }
+    if (coded_measured) obor_state_coded_discard();
+    return update_coded(buffer, size, 0);
+}
+
+static uint32_t measure_coded(void)
+{
+    if (!coded_one_shot()) return 0;
+    if (coded_measured && coded_measured_at == obor_frames_run && coded_cache)
+        return coded_measured;
+    if (coded_measured) obor_state_coded_discard();
+    return update_coded(NULL, coded_capacity(), 2);
+}

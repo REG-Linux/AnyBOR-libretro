@@ -2,6 +2,8 @@
  * Copyright (c) 2026 retrodiv <retrodiv@proton.me> */
 #include "anybor_resource_catalog.h"
 #include "anybor_framebuffer_state.h"
+#include "lz4.h"
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -38,7 +40,10 @@ struct obor_resource_restore {
     unsigned char *staging;
     uint32_t *staged_offsets;
     size_t staged_size;
+    int failed;
 };
+/* Verified but not staged: rebuilt straight into the arena at commit */
+#define CATALOG_DEFERRED (UINT32_MAX - 1)
 
 static uint32_t catalog_u32(const unsigned char *p)
 { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -603,9 +608,9 @@ fail:
     obor_resource_catalog_destroy(c); return NULL;
 }
 
-obor_resource_restore *obor_resource_restore_prepare_snapshot(obor_resource_catalog *current,
+obor_resource_restore *obor_resource_restore_prepare_bounded(obor_resource_catalog *current,
         const void *manifest, uint32_t size, uint32_t used, obor_resource_unchanged unchanged,
-        void *context, obor_resource_snapshot_read snapshot_read, void *snapshot)
+        void *context, obor_resource_snapshot_read snapshot_read, void *snapshot, size_t budget)
 {
     if (!current) return NULL;
     obor_resource_catalog *target = catalog_read(current, manifest, size, used);
@@ -617,6 +622,9 @@ obor_resource_restore *obor_resource_restore_prepare_snapshot(obor_resource_cata
         plan->staged_offsets = plan->allocator.allocate((size_t)target->range_count * sizeof(*plan->staged_offsets));
         if (!plan->staged_offsets) goto fail;
     }
+    /* Frames are staged raw first; other bodies follow LZ4-packed, each
+     * behind its packed length, until the budget is spent */
+    size_t frames = 0, packed = 0;
     for (uint32_t i = 0; i < target->range_count; ++i) {
         const catalog_entry *e = target->entries + target->ranges[i].slot;
         uint32_t at, slot = catalog_find(current, e->owner, &at);
@@ -630,17 +638,19 @@ obor_resource_restore *obor_resource_restore_prepare_snapshot(obor_resource_cata
                 live->allocation == e->allocation && obor_resource_recipe_equal(&live->recipe, &e->recipe) &&
                 unchanged(context, e->body, e->recipe.length);
         }
-        if (reusable) plan->staged_offsets[i] = CATALOG_EMPTY;
-        else {
-            plan->staged_offsets[i] = (uint32_t)plan->staged_size;
-            plan->staged_size += e->recipe.length;
-        }
+        plan->staged_offsets[i] = reusable ? CATALOG_EMPTY : CATALOG_DEFERRED;
+        if (reusable) continue;
+        if (e->recipe.kind == OBOR_RESOURCE_ABGR32_FRAME) frames += e->recipe.length;
+        else packed += sizeof(uint32_t) + (size_t)LZ4_compressBound((int)e->recipe.length);
     }
-    if (plan->staged_size > OBOR_RESOURCE_STAGE_LIMIT) goto fail;
-    if (plan->staged_size) {
-        plan->staging = plan->allocator.allocate(plan->staged_size);
+    if (frames > OBOR_RESOURCE_STAGE_LIMIT) goto fail;
+    if (packed > budget) packed = budget;
+    if (packed > OBOR_RESOURCE_STAGE_LIMIT - frames) packed = OBOR_RESOURCE_STAGE_LIMIT - frames;
+    if (frames + packed) {
+        plan->staging = plan->allocator.allocate(frames + packed);
         if (!plan->staging) goto fail;
     }
+    size_t frame_at = 0, packed_at = frames;
     for (uint32_t i = 0; i < target->range_count; ++i) {
         if (plan->staged_offsets[i] == CATALOG_EMPTY) continue;
         const catalog_entry *e = target->entries + target->ranges[i].slot;
@@ -651,16 +661,39 @@ obor_resource_restore *obor_resource_restore_prepare_snapshot(obor_resource_cata
             const void *body = snapshot_read(snapshot, source.owner, source.allocation,
                                              source.offset, e->recipe.length);
             if (!body) goto fail;
-            obor_framebuffer_reconstruct(body, plan->staging + plan->staged_offsets[i], e->recipe.length);
-        } else {
-            const void *body = obor_resource_recipe_body(target->materializer, &e->recipe);
-            if (!body) goto fail;
-            memcpy(plan->staging + plan->staged_offsets[i], body, e->recipe.length);
+            obor_framebuffer_reconstruct(body, plan->staging + frame_at, e->recipe.length);
+            plan->staged_offsets[i] = (uint32_t)frame_at;
+            frame_at += e->recipe.length;
+            plan->staged_size += e->recipe.length;
+            continue;
         }
+        /* Rebuilding proves the body; one that does not fit stays deferred */
+        const void *body = obor_resource_recipe_body(target->materializer, &e->recipe);
+        if (!body) goto fail;
+        size_t room = frames + packed - packed_at;
+        if (room <= sizeof(uint32_t)) continue;
+        room -= sizeof(uint32_t);
+        int n = LZ4_compress_default((const char *)body,
+            (char *)plan->staging + packed_at + sizeof(uint32_t), (int)e->recipe.length,
+            room < (size_t)INT32_MAX ? (int)room : INT32_MAX);
+        if (n <= 0) continue;
+        uint32_t length = (uint32_t)n;
+        memcpy(plan->staging + packed_at, &length, sizeof(length));
+        plan->staged_offsets[i] = (uint32_t)packed_at;
+        packed_at += sizeof(length) + length;
+        plan->staged_size += e->recipe.length;
     }
     return plan;
 fail:
     obor_resource_restore_destroy(plan); return NULL;
+}
+
+obor_resource_restore *obor_resource_restore_prepare_snapshot(obor_resource_catalog *current,
+        const void *manifest, uint32_t size, uint32_t used, obor_resource_unchanged unchanged,
+        void *context, obor_resource_snapshot_read snapshot_read, void *snapshot)
+{
+    return obor_resource_restore_prepare_bounded(current, manifest, size, used, unchanged,
+                                                 context, snapshot_read, snapshot, SIZE_MAX);
 }
 
 obor_resource_restore *obor_resource_restore_prepare(obor_resource_catalog *current,
@@ -692,8 +725,21 @@ obor_resource_catalog *obor_resource_restore_commit(obor_resource_restore *plan)
     obor_resource_catalog *c = plan->target;
     for (uint32_t i = 0; i < c->range_count; ++i) {
         catalog_entry *e = c->entries + c->ranges[i].slot;
-        if (plan->staged_offsets[i] != CATALOG_EMPTY)
-            memcpy(c->arena + e->body, plan->staging + plan->staged_offsets[i], e->recipe.length);
+        if (plan->staged_offsets[i] == CATALOG_DEFERRED) {
+            const void *body = obor_resource_recipe_body(c->materializer, &e->recipe);
+            if (body) memcpy(c->arena + e->body, body, e->recipe.length);
+            else plan->failed = 1;
+        } else if (plan->staged_offsets[i] != CATALOG_EMPTY) {
+            const unsigned char *staged = plan->staging + plan->staged_offsets[i];
+            uint32_t length;
+            if (e->recipe.kind == OBOR_RESOURCE_ABGR32_FRAME)
+                memcpy(c->arena + e->body, staged, e->recipe.length);
+            else if (memcpy(&length, staged, sizeof(length)),
+                     LZ4_decompress_safe((const char *)staged + sizeof(length),
+                         (char *)c->arena + e->body, (int)length,
+                         (int)e->recipe.length) != (int)e->recipe.length)
+                plan->failed = 1;
+        }
         /* Caller must establish a new full write-tracking epoch after commit
          * before using an unchanged proof; otherwise pass no callback. */
         e->checked = 1;
@@ -710,6 +756,7 @@ void obor_resource_restore_destroy(obor_resource_restore *plan)
     plan->allocator.release(plan);
 }
 size_t obor_resource_restore_staged(const obor_resource_restore *p) { return p ? p->staged_size : 0; }
+int obor_resource_restore_failed(const obor_resource_restore *p) { return !p || p->failed; }
 uint32_t obor_resource_restore_count(const obor_resource_restore *p)
 { return p && p->target ? p->target->range_count : 0; }
 int obor_resource_restore_range(const obor_resource_restore *p, uint32_t index, uint32_t *offset, uint32_t *length)
