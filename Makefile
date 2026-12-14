@@ -13,6 +13,11 @@ BUNDLED_CODECS ?= 0
 SHARED_CODECS ?= 0
 SYSTEM_DEPS_FLAG = $(if $(filter 1,$(SYSTEM_DEPS)),--system-deps $(if $(filter 1,$(BUNDLED_CODECS)),--bundled-codecs))
 SHARED_CODECS_FLAG = $(if $(filter 1,$(SHARED_CODECS)),--shared-codecs)
+# Absolute folders for the engine logs and the screenshot key's images;
+# empty keeps each game's Logs/ and ScreenShots/
+LOG_DIR ?=
+SCREENSHOT_DIR ?=
+LOG_DIR_FLAG = $(if $(LOG_DIR),--log-dir $(LOG_DIR)) $(if $(SCREENSHOT_DIR),--screenshot-dir $(SCREENSHOT_DIR))
 
 # Do not export GNU make's built-in CC=cc / CXX=g++ to a cross build.
 ifeq ($(filter default undefined,$(origin CC)),)
@@ -29,10 +34,10 @@ export CONFIGURE_HOST CONFIGURE_BUILD
 export PKG_CONFIG
 
 all:
-	+$(PYTHON) tools/build.py --target $(TARGET) --platform $(platform) $(SYSTEM_DEPS_FLAG) $(SHARED_CODECS_FLAG)
+	+$(PYTHON) tools/build.py --target $(TARGET) --platform $(platform) $(SYSTEM_DEPS_FLAG) $(SHARED_CODECS_FLAG) $(LOG_DIR_FLAG)
 
 glue:
-	+$(PYTHON) tools/build.py --target $(TARGET) --platform $(platform) --glue-only $(SYSTEM_DEPS_FLAG) $(SHARED_CODECS_FLAG)
+	+$(PYTHON) tools/build.py --target $(TARGET) --platform $(platform) --glue-only $(SYSTEM_DEPS_FLAG) $(SHARED_CODECS_FLAG) $(LOG_DIR_FLAG)
 
 release deploy:
 	$(PYTHON) tools/check.py --sources-only

@@ -35,7 +35,7 @@
 extern "C" {
 #endif
 
-#define OBOR_ABI_VERSION 17u
+#define OBOR_ABI_VERSION 18u
 
 #define OBOR_EXIT_MEMORY_FAULT (-2)
 #define OBOR_LOW_RAM_MESSAGE "Not enough RAM to run this game."
@@ -162,7 +162,7 @@ typedef struct {
                                 * raw_dir, to the mod ROOT (the directory
                                 * that contains data/) */
     const char *save_dir;      /* required per-game writable root; engine appends <profile_key>/ */
-    const char *log_dir;       /* writable dir for Logs/  (may be NULL -> save_dir) */
+    const char *log_dir;       /* absolute dir for the logs; NULL -> save_dir/<profile>/Logs */
     int32_t     arena_reserved; /* 1 only if this loaded core owns the entire range */
     int32_t     sample_rate;   /* requested mixer rate (44100) */
     int32_t     raw_dir;       /* 1 = unpacked mod: chdir to pak_path and let
@@ -235,6 +235,8 @@ typedef struct {
     /* The lives (kind 0) or credits (kind 1) a game starts with, when its
      * level-start script sets them over the values of levels.txt. May be NULL. */
     void (*start_amount)(int32_t kind, int32_t value);
+    /* Absolute dir for the screenshot key's images; NULL -> save_dir/<profile>/ScreenShots */
+    const char *screenshot_dir;
 } obor_boot_info;
 
 /* Every function below is implemented by each linked engine object and wired

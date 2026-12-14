@@ -662,6 +662,34 @@ static int obor_make_dir(const char *path)
 #endif
 }
 
+/* mkdir -p */
+static int obor_make_dirs(const char *path)
+{
+    char buf[MAX_FILENAME_LEN];
+    size_t n = strlen(path);
+    if (!n || n >= sizeof(buf)) return 0;
+    memcpy(buf, path, n + 1);
+    for (char *p = buf + 1; *p; ++p) {
+        if (*p != '/') continue;
+        *p = '\0';
+        if (!obor_make_dir(buf)) return 0;
+        *p = '/';
+    }
+    return obor_make_dir(buf);
+}
+
+/* Make an output folder: the frontend's dir when usable, else the
+ * engine's own (dest). Losing the location must not stop the game. */
+static int boot_output_dir(char *dest, size_t capacity, const char *dir)
+{
+    size_t n = dir ? strlen(dir) : 0;
+    if (n && n < capacity && obor_make_dirs(dir)) {
+        memcpy(dest, dir, n + 1);
+        return 1;
+    }
+    return obor_make_dir(dest);
+}
+
 uint32_t obor_abi_version(void)
 {
     return OBOR_ABI_VERSION;
@@ -748,8 +776,8 @@ int32_t obor_boot(const obor_boot_info *info)
                      "%s/ScreenShots", root) >= (int)sizeof(screenShotsDir))
             goto fail;
         if (!obor_make_dir(savesDir)) goto fail;
-        if (!obor_make_dir(logsDir)) goto fail;
-        if (!obor_make_dir(screenShotsDir)) goto fail;
+        if (!boot_output_dir(logsDir, sizeof(logsDir), info->log_dir)) goto fail;
+        if (!boot_output_dir(screenShotsDir, sizeof(screenShotsDir), info->screenshot_dir)) goto fail;
         if (info->sample_rate > 0)
             obor_snd_rate = info->sample_rate;
         packfile_mode(0);
@@ -796,8 +824,8 @@ int32_t obor_boot(const obor_boot_info *info)
     strcpy(logsDir, "Logs");
     strcpy(screenShotsDir, "ScreenShots");
     if (!obor_make_dir("Saves")) goto fail;
-    if (!obor_make_dir("Logs")) goto fail;
-    if (!obor_make_dir("ScreenShots")) goto fail;
+    if (!boot_output_dir(logsDir, sizeof(logsDir), info->log_dir)) goto fail;
+    if (!boot_output_dir(screenShotsDir, sizeof(screenShotsDir), info->screenshot_dir)) goto fail;
     if (!obor_make_dir("Paks")) goto fail;
 
     if (info->sample_rate > 0)

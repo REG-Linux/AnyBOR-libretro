@@ -115,6 +115,11 @@ follows retrodiv's upstream. It adds:
   BUNDLED_CODECS=1` takes libpng, zlib and libarchive from the system but
   builds the codecs from `src/deps/`, so the sysroot needs no PIC codec
   archives.
+- **Log and screenshot folders:** `make LOG_DIR=/var/log
+  SCREENSHOT_DIR=/userdata/screenshots` sends `OpenBorLog.txt`,
+  `ScriptLog.txt` and the screenshot key's images to those folders instead of
+  each game's `Logs/` and `ScreenShots/`. Missing folders are created; if that
+  fails, the game's own folder is used.
 - **Lower memory for large games:** the Smart state's sprite cache takes 1/32
   of RAM, between 8 and 128 MB. A save or load with no other capture in the
   previous 120 frames keeps no codec cache afterwards. A save skips the

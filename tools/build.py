@@ -963,6 +963,10 @@ def build_glue(target, spec, outdir):
                          "-Wl,--wrap=sqrtf"]
 
     glue_defs = ['-DOBOR_PLATFORM="{0}"'.format(target)] + native_io_flags(spec)
+    if spec.get("log_dir"):
+        glue_defs.append('-DOBOR_LOG_DIR="{0}"'.format(spec["log_dir"]))
+    if spec.get("screenshot_dir"):
+        glue_defs.append('-DOBOR_SCREENSHOT_DIR="{0}"'.format(spec["screenshot_dir"]))
 
     out = outdir / '{0}{1}'.format(core, spec['ext'])
     bss_script = outdir / "state-bss.ld"
@@ -1266,6 +1270,10 @@ def main():
     ap.add_argument("--shared-codecs", action="store_true",
                     help="GNU/Linux: link one codec copy shared by every engine")
     ap.add_argument("--glue-only", action="store_true")
+    ap.add_argument("--log-dir", metavar="DIR",
+                    help="absolute folder for the engine logs instead of each game's Logs/")
+    ap.add_argument("--screenshot-dir", metavar="DIR",
+                    help="absolute folder for the screenshot key's images instead of each game's ScreenShots/")
     args = ap.parse_args()
     if args.bundled_codecs and not args.system_deps:
         ap.error("--bundled-codecs requires --system-deps")
@@ -1279,6 +1287,14 @@ def main():
                                                       args.bundled_codecs)
             spec["static_pngz"] = False
             spec["dep_builds"] = ["libogg", "libvorbis", "libvpx"]
+        for name in ("log_dir", "screenshot_dir"):
+            value = getattr(args, name)
+            if not value:
+                continue
+            if not value.startswith("/") or '"' in value or "\\" in value:
+                raise ValueError("--{0} needs an absolute path without quotes or backslashes."
+                                 .format(name.replace("_", "-")))
+            spec[name] = value.rstrip("/") or "/"
         if args.shared_codecs:
             if spec["plat"] != "linux" or spec.get("android"):
                 raise ValueError("--shared-codecs requires a GNU/Linux target.")

@@ -134,6 +134,18 @@ static char g_logical_engine[48];   /* selected logical compatibility profile */
 static char g_selection_error[160];
 static char g_save_dir[1024];
 static char g_game_dir[1600];
+/* Build-time output folders (make LOG_DIR=... SCREENSHOT_DIR=...);
+ * unset keeps each game's Logs/ and ScreenShots/ */
+#ifdef OBOR_LOG_DIR
+static const char *const kLogDir = OBOR_LOG_DIR;
+#else
+static const char *const kLogDir = NULL;
+#endif
+#ifdef OBOR_SCREENSHOT_DIR
+static const char *const kScreenshotDir = OBOR_SCREENSHOT_DIR;
+#else
+static const char *const kScreenshotDir = NULL;
+#endif
 static char g_pak_path[4096];
 /* Preserve the adjacent-engine location across packed-content preparation. */
 static char g_engine_source_path[4096];
@@ -1431,8 +1443,9 @@ static void engine_log_begin(void)
     memset(&g_glog_reader, 0, sizeof(g_glog_reader));
     if (!opt_is_on("anybor_file_logging", true)) return; /* Off: no file I/O at all */
     char path[2048];
-    int n = snprintf(path, sizeof(path), "%s/%s/Logs/OpenBorLog.txt",
-                     g_game_dir, g_logical_engine);
+    int n = kLogDir ? snprintf(path, sizeof(path), "%s/OpenBorLog.txt", kLogDir)
+                    : snprintf(path, sizeof(path), "%s/%s/Logs/OpenBorLog.txt",
+                               g_game_dir, g_logical_engine);
     if (n < 0 || (size_t)n >= sizeof(path)) return;
     /* The engine truncates this per-session log itself; removing the old file
      * first leaves no stale text if the engine fails before opening it. */
@@ -2243,7 +2256,8 @@ static bool boot_engine(void)
     }
     boot.pak_path = g_pak_path;
     boot.save_dir = g_game_dir[0] ? g_game_dir : NULL;
-    boot.log_dir = NULL;
+    boot.log_dir = kLogDir;
+    boot.screenshot_dir = kScreenshotDir;
     boot.arena_reserved = g_arena_owned ? 1 : 0;
     boot.sample_rate = 44100;
     boot.raw_dir = g_raw ? 1 : 0;
