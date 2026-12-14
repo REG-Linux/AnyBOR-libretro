@@ -9,7 +9,10 @@ TARGET ?= auto
 DIST_DIR ?= dist
 SYSTEM_DEPS ?= 0
 PKG_CONFIG ?= pkg-config
-SYSTEM_DEPS_FLAG = $(if $(filter 1,$(SYSTEM_DEPS)),--system-deps)
+BUNDLED_CODECS ?= 0
+SHARED_CODECS ?= 0
+SYSTEM_DEPS_FLAG = $(if $(filter 1,$(SYSTEM_DEPS)),--system-deps $(if $(filter 1,$(BUNDLED_CODECS)),--bundled-codecs))
+SHARED_CODECS_FLAG = $(if $(filter 1,$(SHARED_CODECS)),--shared-codecs)
 
 # Do not export GNU make's built-in CC=cc / CXX=g++ to a cross build.
 ifeq ($(filter default undefined,$(origin CC)),)
@@ -26,10 +29,10 @@ export CONFIGURE_HOST CONFIGURE_BUILD
 export PKG_CONFIG
 
 all:
-	+$(PYTHON) tools/build.py --target $(TARGET) --platform $(platform) $(SYSTEM_DEPS_FLAG)
+	+$(PYTHON) tools/build.py --target $(TARGET) --platform $(platform) $(SYSTEM_DEPS_FLAG) $(SHARED_CODECS_FLAG)
 
 glue:
-	+$(PYTHON) tools/build.py --target $(TARGET) --platform $(platform) --glue-only $(SYSTEM_DEPS_FLAG)
+	+$(PYTHON) tools/build.py --target $(TARGET) --platform $(platform) --glue-only $(SYSTEM_DEPS_FLAG) $(SHARED_CODECS_FLAG)
 
 release deploy:
 	$(PYTHON) tools/check.py --sources-only
@@ -43,7 +46,7 @@ check:
 	$(PYTHON) tools/check.py
 
 check-binary:
-	$(PYTHON) tools/check.py --binary $(BINARY) $(SYSTEM_DEPS_FLAG)
+	$(PYTHON) tools/check.py --binary $(BINARY) $(if $(filter 1,$(SYSTEM_DEPS)),--system-deps)
 
 clean:
 	rm -rf .build

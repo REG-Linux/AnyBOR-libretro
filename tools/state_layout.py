@@ -7,7 +7,7 @@ import json
 import re
 
 
-def write_bss_script(path, engines, *, pe=False):
+def write_bss_script(path, engines, *, pe=False, runtime=()):
     """Augment the default ELF/PE linker script without folding partials.
 
     No KEEP: normal dead-section collection still applies. ELF NOLOAD retains
@@ -69,6 +69,9 @@ def write_bss_script(path, engines, *, pe=False):
         lines += ['    *' + archive + ':*(' + sections + ')']
     for obj in runtime_objects:
         lines += ['    *' + obj + '(' + sections + ')']
+    # shared codecs: write-once process caches (CPU dispatch, once flags)
+    for obj in runtime:
+        lines += ['    ' + json.dumps(str(obj), ensure_ascii=False) + '(' + sections + ')']
     lines += ['    *(obor_rt)', '  }']
     # Initialized runtime data must precede NOLOAD engine BSS. Otherwise GNU
     # ELF ld fills the intervening engine BSS with file-backed zeroes.

@@ -109,6 +109,14 @@ follows retrodiv's upstream. It adds:
   no longer embedded, about 2.2 MB less. `NOTICE.txt` ships beside the core.
   A 960x540 loading image is added, and other sizes are resized from it or
   from the 640x480 one, whichever aspect ratio is closer.
+- **Shared codecs:** `make SHARED_CODECS=1` (GNU/Linux) links Ogg/Vorbis and
+  libvpx once instead of into every engine, about 2.7 MB less. Their
+  allocations still go to the running engine's snapshot arena, through
+  [`anybor_codec_alloc.c`](src/glue/anybor_codec_alloc.c).
+- **System libraries with the bundled codecs:** `make SYSTEM_DEPS=1
+  BUNDLED_CODECS=1` takes libpng, zlib and libarchive from the system but
+  builds the codecs from `src/deps/`, so the sysroot needs no PIC codec
+  archives.
 
 REG-Linux contributions are BSD-3-Clause; [LICENSES.md](LICENSES.md) lists the
 files. Report problems with these changes in this fork's issue tracker.
@@ -238,7 +246,9 @@ and libarchive and takes the PIC static libogg, libvorbis, libvorbisfile and
 libvpx archives from that same sysroot. The partial link keeps codec
 allocations in each engine's snapshot arena. The libarchive version must be
 at least the one pinned for the standalone build. The build receipt records
-the selected archive hashes and pkg-config flags. Use
+the selected archive hashes and pkg-config flags. Add `BUNDLED_CODECS=1` to
+build the codecs from `src/deps/` instead, and `SHARED_CODECS=1` to link one
+codec copy for all engines. Use
 `make check-binary SYSTEM_DEPS=1 BINARY=anybor_libretro.so` to check package
 builds. Release ZIPs use the default standalone build.
 

@@ -2982,6 +2982,10 @@ static void pristine_restore(void)
     obor_dbg("pristine: restore done");
 }
 
+#ifdef OBOR_SHARED_CODECS
+extern "C" void obor_codec_select(int build);
+#endif
+
 static bool select_engine_vtbl(const char *engine, char *err, int err_len)
 {
     obor_capture_cadence_reset(&g_capture_cadence);
@@ -2994,6 +2998,9 @@ static bool select_engine_vtbl(const char *engine, char *err, int err_len)
     for (size_t i = 0; i < sizeof(kEngineDefs) / sizeof(kEngineDefs[0]); i++) {
         if (strcmp(kEngineDefs[i].name, engine) == 0) {
             g_vtbl = &kEngineDefs[i].v;
+#ifdef OBOR_SHARED_CODECS
+            obor_codec_select(kEngineDefs[i].build);
+#endif
             break;
         }
     }

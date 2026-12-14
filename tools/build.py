@@ -127,7 +127,7 @@ def verify_external_file_abi(spec, outdir):
              *external_flag_args("CFLAGS",spec,isolated=True),
              *external_flag_args("CPPFLAGS",spec,isolated=True)]
     run([spec["cc"], *flags, "-c", source, "-o", obj])
-    _, undefined = symbol_sets(obj, spec.get("nm", "nm"))
+    _, undefined = symbol_sets(obj, spec["nm"])
     if spec.get("arch") == "arm" and "__stat_time64" in undefined:
         undefined = (undefined - {"__stat_time64"}) | {"stat"}  # musl time64, wrapped
     if not {"fopen", "stat"} <= undefined or {"fopen64", "open64", "stat64"} & undefined:
@@ -539,14 +539,15 @@ def ensure_deps(target):
         build_dep(target, name, fingerprint)
 
 
-def system_dependencies(spec, archive_version):
+def system_dependencies(spec, archive_version, bundled_codecs=False):
     """Find target libraries while preserving the codec allocation wrappers."""
     if spec["plat"] != "linux" or spec.get("android"):
         raise ValueError("--system-deps requires a GNU/Linux target.")
     pkg_config = shlex.split(os.environ.get("PKG_CONFIG", "pkg-config"))
     if not pkg_config:
         raise ValueError("PKG_CONFIG must name the target pkg-config executable.")
-    codec_packages = ("vorbisfile", "vorbis", "ogg", "vpx")
+    # bundled codecs: built here with -fPIC, so the sysroot needs no PIC archives
+    codec_packages = () if bundled_codecs else ("vorbisfile", "vorbis", "ogg", "vpx")
     # Keep the RAR5 decoder at least as recent as the standalone build.
     shared_packages = ("libpng", "zlib", "libarchive >= " + archive_version)
 
@@ -577,9 +578,10 @@ def system_dependencies(spec, archive_version):
     cflags = shlex.split(query(("--cflags",), codec_packages + shared_packages))
     # Record the actual compiler-selected headers so a rebuilt system package
     # invalidates engine objects even if its version and flags stay the same.
-    includes = ["ogg/ogg.h", "vorbis/codec.h", "vorbis/vorbisfile.h",
-                "vpx/vp8dx.h", "vpx/vpx_decoder.h", "png.h", "zlib.h",
-                "archive.h", "archive_entry.h"]
+    includes = ([] if bundled_codecs else
+                ["ogg/ogg.h", "vorbis/codec.h", "vorbis/vorbisfile.h",
+                 "vpx/vp8dx.h", "vpx/vpx_decoder.h"]) + [
+                "png.h", "zlib.h", "archive.h", "archive_entry.h"]
     command = (shlex.split(spec["cc"]) + cflags +
                external_flag_args("CFLAGS", spec, isolated=True) +
                external_flag_args("CPPFLAGS", spec, isolated=True) +
@@ -594,6 +596,7 @@ def system_dependencies(spec, archive_version):
         "archives": archives,
         "archive_sha256": {name: sha256_file(path) for name, path in archives.items()},
         "headers": {path: sha256_file(path) for path in headers},
+        "bundled_codecs": bundled_codecs,
     }
 
 
@@ -686,7 +689,8 @@ def build_engine(target, eng, spec, outdir, check_only=False):
         sys.exit('missing generated engine source: {0}'.format(tree))
     dep = deps_prefix(target)
     system = spec.get("system_deps")
-    if not system and not dep.exists():
+    bundled = not system or system["bundled_codecs"]
+    if bundled and not dep.exists():
         sys.exit('missing prepared dependencies for {0}: {1}'.format(target, dep))
     objdir = BUILD_ROOT / "objs" / target / build
     # Make's timestamps alone cannot detect compiler/flag changes or a source
@@ -708,7 +712,7 @@ def build_engine(target, eng, spec, outdir, check_only=False):
     elif uses_fixed_pe_image(spec):
         engine_flags += " -DOBOR_FIXED_PE_IMAGE=1"
     payload = {"external_flag_policy": EXTERNAL_FLAG_POLICY, "spec": spec,
-               "deps": None if system else (dep / ".obor-deps-fingerprint").read_text(encoding="utf-8"),
+               "deps": (dep / ".obor-deps-fingerprint").read_text(encoding="utf-8") if bundled else None,
                "flags": engine_flags,
                "files": {str(p.relative_to(SRC)): sha256_file(p)
                          for root in (tree, SRC / "port/libretro")
@@ -734,7 +738,7 @@ def build_engine(target, eng, spec, outdir, check_only=False):
         'BUILD_NUM={0}'.format(build),
         'PLATFORM={0}'.format(spec['plat']),
         'CC={0}'.format(spec['cc']),
-        'DEPS_PREFIX={0}'.format("" if system else dep),
+        'DEPS_PREFIX={0}'.format(dep if bundled else ""),
         'OBJDIR={0}'.format(objdir),
         'PORT_ROOT={0}'.format(SRC / 'port' / 'libretro'),
         'STATIC_PNGZ={0}'.format(1 if spec.get('static_pngz') else 0),
@@ -753,12 +757,17 @@ def build_engine(target, eng, spec, outdir, check_only=False):
     if (tree / 'source/webmlib/vidplay.c').is_file() or (tree / 'source/webmlib/movie_playback.c').is_file():
         codecs.append('vpx')
     if system:
-        archives = [Path(system["archives"][name]) for name in codecs]
-        mk.append("DEP_ARCH=" + shlex.join(str(path) for path in archives))
+        archives = [Path(system["archives"][name]) if name in system["archives"]
+                    else dep / 'lib' / ('lib' + name + '.a') for name in codecs]
     else:
         archives = [dep / 'lib' / ('lib' + name + '.a') for name in codecs]
-        if spec.get('static_pngz'):
-            archives += [dep / 'lib/libpng.a', dep / 'lib/libz.a']
+    if spec.get("shared_codecs"):
+        # linked once by build_codecs; references stay undefined here
+        archives = []
+    if spec.get('static_pngz'):
+        archives += [dep / 'lib/libpng.a', dep / 'lib/libz.a']
+    if system or spec.get("shared_codecs"):
+        mk.append("DEP_ARCH=" + shlex.join(str(path) for path in archives))
     run(mk, cwd=tree)
     obj = objdir / 'obor_engine_{0}.o'.format(build)
     if not obj.exists():
@@ -767,9 +776,64 @@ def build_engine(target, eng, spec, outdir, check_only=False):
         localize_android_engine(objdir, build, spec)
     if spec["plat"] == "windows":
         uniquify_refptr_sections(obj, build, spec)
+    if spec.get("shared_codecs"):
+        export_codec_allocator(obj, build, spec)
     audit_engine(spec, objdir, archives, outdir / ('file-bindings-' + build + '.json'))
     shutil.copy2(str(obj), str(outdir / obj.name))
     stamp.write_text(fingerprint, encoding="utf-8")
+
+
+CODEC_ALLOC = ("malloc", "calloc", "realloc", "free")
+
+
+def export_codec_allocator(obj, build, spec):
+    """Publish the engine's allocation wrappers for the shared codecs."""
+    run([spec["objcopy"]] + ["--globalize-symbol=__wrap_" + name for name in CODEC_ALLOC] +
+        [str(obj)])
+    run([spec["objcopy"]] + ["--redefine-sym=__wrap_{0}=obor_codec_{0}_{1}".format(name, build)
+                             for name in CODEC_ALLOC] + [str(obj)])
+    defined, _ = symbol_sets(obj, spec["nm"])
+    missing = [name for name in CODEC_ALLOC if "obor_codec_{0}_{1}".format(name, build) not in defined]
+    if missing:
+        sys.exit("engine {0} lacks allocation wrappers: {1}".format(build, ", ".join(missing)))
+
+
+def build_codecs(target, spec, outdir, engines):
+    """Link one codec copy for every engine; allocations go through the glue."""
+    from native_io_bindings import path_operation
+    system = spec.get("system_deps") or {"archives": {}}
+    dep = deps_prefix(target)
+    archives = [Path(system["archives"].get(name, dep / 'lib' / ('lib' + name + '.a')))
+                for name in ("vorbisfile", "vorbis", "ogg", "vpx")]
+    nm = spec["nm"]
+    provided = set()
+    for archive in archives:
+        provided |= symbol_sets(archive, nm)[0]
+    wanted = set()
+    for obj in engines:
+        wanted |= symbol_sets(obj, nm)[1] & provided
+    if not wanted:
+        sys.exit("no engine uses the shared codecs")
+    keep = outdir / "codecs-keep.txt"
+    keep.write_text("".join(name + "\n" for name in sorted(wanted)), encoding="utf-8")
+    whole, out = outdir / "codecs-whole.o", outdir / "obor_codecs.o"
+    run([spec["ld"], "-r", "-d", "-o", whole] + ["-u" + name for name in sorted(wanted)] +
+        ["--start-group"] + archives + ["--end-group"])
+    redirects = {name: "obor_codec_" + name for name in CODEC_ALLOC}
+    _, imports = symbol_sets(whole, nm)
+    opens = [name for name in ("fopen", "fopen64") if name in imports]
+    if len(opens) > 1:
+        sys.exit("shared codecs import both fopen and fopen64")
+    redirects.update({name: "obor_codec_fopen" for name in opens})
+    redirects.update({name: "obor_codec_" + name for name in ("fclose", "fread") if name in imports})
+    run([spec["objcopy"], "--keep-global-symbols=" + str(keep)] +
+        ["--redefine-sym={0}={1}".format(a, b) for a, b in sorted(redirects.items())] +
+        [str(whole), str(out)])
+    _, imports = symbol_sets(out, nm)
+    escaped = sorted(name for name in imports if path_operation(name, False, True))
+    if escaped:
+        sys.exit("shared codecs call file functions: " + ", ".join(escaped))
+    return out
 
 
 def build_archive_reader(target):
@@ -889,8 +953,21 @@ def build_glue(target, spec, outdir):
 
     out = outdir / '{0}{1}'.format(core, spec['ext'])
     bss_script = outdir / "state-bss.ld"
+    codec_objs = []
+    if spec.get("shared_codecs"):
+        alloc_o = outdir / "anybor_codec_alloc.o"
+        run([spec["cc"], "-O2", "-std=c99", "-fPIC", "-fvisibility=hidden",
+             *arch_flags(spec), *external_flag_args("CFLAGS",spec), *external_flag_args("CPPFLAGS",spec),
+             "-fstack-protector-strong", *gc_cflags,
+             "-ffile-prefix-map=" + str(HERE) + "=.",
+             "-DOBOR_CODEC_ENGINES=" + " ".join("X({0})".format(e["build"]) for e in pin["engines"]),
+             "-I", SRC / "glue",
+             "-c", SRC / "glue" / "anybor_codec_alloc.c", "-o", alloc_o])
+        codec_objs = [build_codecs(target, spec, outdir, engines), alloc_o]
+        glue_defs.append("-DOBOR_SHARED_CODECS=1")
     if not uses_macho(spec):
-        write_bss_script(bss_script, engines, pe=spec["plat"] == "windows")
+        write_bss_script(bss_script, engines, pe=spec["plat"] == "windows",
+                         runtime=codec_objs[:1])
     cmd = [
         spec["cxx"], "-O2", "-std=c++11", "-fvisibility=hidden",
         "-fstack-protector-strong",
@@ -902,7 +979,7 @@ def build_glue(target, spec, outdir):
         SRC / "glue" / "libretro.cpp",
         miniz_o,
         *compat_objs,
-        *engines, *deps_ldflags,
+        *engines, *codec_objs, *deps_ldflags,
         "-o", out,
         *gc_ldflags,
         *spec["glue_link"],
@@ -1168,17 +1245,28 @@ def main():
                     help="maximum GNU/Linux glibc requirement (default: GLIBC_MAX, otherwise unchecked)")
     ap.add_argument("--system-deps", action="store_true",
                     help="use target pkg-config libraries on GNU/Linux")
+    ap.add_argument("--bundled-codecs", action="store_true",
+                    help="with --system-deps, build the codecs from src/deps")
+    ap.add_argument("--shared-codecs", action="store_true",
+                    help="GNU/Linux: link one codec copy shared by every engine")
     ap.add_argument("--glue-only", action="store_true")
     args = ap.parse_args()
+    if args.bundled_codecs and not args.system_deps:
+        ap.error("--bundled-codecs requires --system-deps")
     pin = load_pin()
     os.environ.setdefault("SOURCE_DATE_EPOCH", str(pin["source_date_epoch"]))
     try:
         args.target, spec = configure_target(args.target, args.platform,
                                              args.configure_host, args.configure_build, args.glibc_max)
         if args.system_deps:
-            spec["system_deps"] = system_dependencies(spec, pin["deps"]["libarchive"]["version"])
+            spec["system_deps"] = system_dependencies(spec, pin["deps"]["libarchive"]["version"],
+                                                      args.bundled_codecs)
             spec["static_pngz"] = False
             spec["dep_builds"] = ["libogg", "libvorbis", "libvpx"]
+        if args.shared_codecs:
+            if spec["plat"] != "linux" or spec.get("android"):
+                raise ValueError("--shared-codecs requires a GNU/Linux target.")
+            spec["shared_codecs"] = True
     except (ValueError, subprocess.SubprocessError) as exc:
         ap.error(str(exc))
     outdir = BUILD_ROOT / "dist" / args.target
@@ -1191,7 +1279,7 @@ def main():
     verify_external_file_abi(spec, outdir)
     import release
     source_snapshot = release.source_files(strict=False)
-    if not args.system_deps:
+    if not args.system_deps or args.bundled_codecs:
         ensure_deps(args.target)
     for eng in pin["engines"]:
         build_engine(args.target, eng, spec, outdir, check_only=args.glue_only)
