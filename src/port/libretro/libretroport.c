@@ -566,11 +566,20 @@ int obor_movie_skip(int allowed, int engine_skip)
  * yielded more frames, each of them a frame of engine time. */
 int obor_movie_end(int result)
 {
-    if (!movie_sync_depth || --movie_sync_depth) return result;
-    uint64_t clock = obor_clock_us;
-    result = sync_point(OBOR_SYNC_MOVIE_END, result, &clock);
-    if (clock > obor_clock_us) obor_clock_us = clock;
-    return result;
+    if (!movie_sync_depth) return result;
+    if (movie_sync_depth > 1) { --movie_sync_depth; return result; }
+    uint64_t start = obor_clock_us, clock;
+    int32_t agreed;
+    for (;;) {
+        clock = start;
+        agreed = sync_point(OBOR_SYNC_MOVIE_END, result, &clock);
+        if (agreed != OBOR_SYNC_PENDING) break;
+        obor_wait_frame();
+    }
+    /* Waiting frames advanced this device's clock only: take the agreed one. */
+    obor_clock_us = clock > start ? clock : start;
+    movie_sync_depth = 0;
+    return agreed;
 }
 
 int obor_movie_input_muted(void)

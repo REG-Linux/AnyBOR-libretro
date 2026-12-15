@@ -520,7 +520,7 @@
   {
     "file": "LICENSES/REG-Linux-BSD-3-Clause.txt",
     "license": "BSD-3-Clause",
-    "scope": "REG-Linux contributions: src/port/libretro/anybor_musl_compat.h, src/port/libretro/anybor_libco_arm.inc, src/port/libretro/anybor_libco_mips.inc, src/port/libretro/anybor_blend32.h, src/port/libretro/anybor_libm.h, src/port/libretro/anybor_time.h and src/port/libretro/anybor_time.c",
+    "scope": "REG-Linux contributions: src/port/libretro/anybor_musl_compat.h, src/port/libretro/anybor_libco_arm.inc, src/port/libretro/anybor_libco_mips.inc, src/port/libretro/anybor_blend32.h, src/port/libretro/anybor_libm.h, src/port/libretro/anybor_time.h, src/port/libretro/anybor_time.c and src/glue/anybor_netplay.h",
     "sha256": "9c099e8df8914c8281da7465f1338f2488910d7bd5d30929bd1145326bc9a3da",
     "source": "https://github.com/REG-Linux/AnyBOR-libretro"
   }

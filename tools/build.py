@@ -897,6 +897,17 @@ def build_archive_reader(target):
     return root / "libarchive", library
 
 
+def netplay_source_id():
+    """Hash of the sources that decide gameplay, without compiler or target
+    data: lockstep peers on different CPUs must agree on it."""
+    digest = hashlib.sha256()
+    for root in (SRC / "engines", SRC / "port/libretro", SRC / "glue"):
+        for path in sorted(p for p in root.rglob("*") if p.is_file()):
+            digest.update(path.relative_to(SRC).as_posix().encode() + b"\0")
+            digest.update(path.read_bytes())
+    return digest.hexdigest()[:16]
+
+
 def build_glue(target, spec, outdir):
     pin = load_pin()
     core = pin.get("core_basename", CORE)
@@ -962,7 +973,8 @@ def build_glue(target, spec, outdir):
         compat_flags += ["-Wl,--wrap=acosf", "-Wl,--wrap=asinf",
                          "-Wl,--wrap=sqrtf"]
 
-    glue_defs = ['-DOBOR_PLATFORM="{0}"'.format(target)] + native_io_flags(spec)
+    glue_defs = ['-DOBOR_PLATFORM="{0}"'.format(target),
+                 '-DOBOR_NETPLAY_SOURCE="{0}"'.format(netplay_source_id())] + native_io_flags(spec)
     if spec.get("log_dir"):
         glue_defs.append('-DOBOR_LOG_DIR="{0}"'.format(spec["log_dir"]))
     if spec.get("screenshot_dir"):

@@ -47,6 +47,8 @@ extern "C" {
 /* Netplay sync points (obor_boot_info.sync_point) */
 enum { OBOR_SYNC_MOVIE_BEGIN = 1, OBOR_SYNC_MOVIE_SKIP, OBOR_SYNC_MOVIE_END,
        OBOR_SYNC_EPOCH };
+/* MOVIE_END's answer while other players are still in the movie */
+#define OBOR_SYNC_PENDING INT32_MIN
 enum { OBOR_RESOURCE_FILE_OPEN = 1, OBOR_RESOURCE_FILE_CLOSE,
        OBOR_RESOURCE_FD_OPEN, OBOR_RESOURCE_FD_CLOSE };
 
@@ -244,8 +246,9 @@ typedef struct {
      * speed (a movie waits on its decoder). NULL: no netplay, the phase runs
      * as the original. MOVIE_BEGIN: value 0. MOVIE_SKIP: value 1 = a local
      * skip press; returns 1 once any player skipped. MOVIE_END: value = the
-     * movie's result; waits for every player, returns the agreed result and
-     * raises *clock_us to the agreed engine clock. Under a sync callback the
+     * movie's result; returns OBOR_SYNC_PENDING until every player is done
+     * (the engine shows a frame and asks again), then the agreed result,
+     * raising *clock_us to the agreed engine clock. Under a sync callback the
      * engine sees no pad input while a movie plays. EPOCH: returns 1 and sets
      * *clock_us to the session's start in Unix microseconds when players must
      * share one date, 0 to use the device's. */
