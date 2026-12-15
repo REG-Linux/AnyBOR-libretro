@@ -3074,6 +3074,13 @@ static void glue_add_segment(uintptr_t begin, uintptr_t end)
         if (runtime_hi < end) glue_add_segment(runtime_hi, end);
         return;
     }
+    uintptr_t got_lo, got_hi;
+    obor_got_bounds(&got_lo, &got_hi);
+    if (got_hi > got_lo && got_lo < end && got_hi > begin) {
+        if (got_lo > begin) glue_add_segment(begin, got_lo);
+        if (got_hi < end) glue_add_segment(got_hi, end);
+        return;
+    }
     if (g_ngsegs2 < 16) {
         g_gsegs2[g_ngsegs2].vaddr = begin;
         g_gsegs2[g_ngsegs2++].size = end - begin;

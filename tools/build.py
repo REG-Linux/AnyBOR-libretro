@@ -685,6 +685,28 @@ def localize_android_engine(objdir, build, spec):
         [str(kept), str(objdir / ("obor_engine_" + build + ".o"))])
 
 
+def global_definitions(obj, spec):
+    out = subprocess.check_output([spec["nm"], "-P", "-g", "--defined-only", str(obj)],
+                                  universal_newlines=True)
+    return {line.split()[0] for line in out.splitlines() if line.split()}
+
+
+def rename_mips_engine(objdir, build, spec):
+    # MIPS o32: a GOT16 to a global needs no LO16 pair, but once localized
+    # it must have one. Keep the engine globals global under per-build names;
+    # the export map hides them. The codec wrappers keep their names here.
+    whole = objdir / "whole.o"
+    names = sorted(global_definitions(whole, spec))
+    abi = set((objdir / "keep.txt").read_text(encoding="utf-8").split())
+    skip = {"__wrap_" + name for name in CODEC_ALLOC}
+    renames = objdir / "mips-renames.txt"
+    renames.write_text("".join("{0} {0}_{1}\n".format(n, build) if n in abi else
+                               "{0} obor_{1}_{0}\n".format(n, build)
+                               for n in names if n not in skip), encoding="utf-8")
+    run([spec["objcopy"], "--redefine-syms=" + str(renames), str(whole),
+         str(objdir / ("obor_engine_" + build + ".o"))])
+
+
 def uses_musl(spec):
     """A GNU/Linux target whose compiler links musl instead of glibc."""
     if spec["plat"] != "linux" or spec.get("android"):
@@ -787,6 +809,8 @@ def build_engine(target, eng, spec, outdir, check_only=False):
         sys.exit('engine object not produced: {0}'.format(obj))
     if spec.get("android"):
         localize_android_engine(objdir, build, spec)
+    elif spec.get("arch") == "mipsel":
+        rename_mips_engine(objdir, build, spec)
     if spec["plat"] == "windows":
         uniquify_refptr_sections(obj, build, spec)
     if spec.get("shared_codecs"):
@@ -839,7 +863,13 @@ def build_codecs(target, spec, outdir, engines):
         sys.exit("shared codecs import both fopen and fopen64")
     redirects.update({name: "obor_codec_fopen" for name in opens})
     redirects.update({name: "obor_codec_" + name for name in ("fclose", "fread") if name in imports})
-    run([spec["objcopy"], "--keep-global-symbols=" + str(keep)] +
+    if spec.get("arch") == "mipsel":
+        # see rename_mips_engine
+        hide = ["--redefine-sym={0}=obor_codecs_{0}".format(name)
+                for name in sorted(global_definitions(whole, spec) - wanted)]
+    else:
+        hide = ["--keep-global-symbols=" + str(keep)]
+    run([spec["objcopy"]] + hide +
         ["--redefine-sym={0}={1}".format(a, b) for a, b in sorted(redirects.items())] +
         [str(whole), str(out)])
     _, imports = symbol_sets(out, nm)
@@ -996,7 +1026,7 @@ def build_glue(target, spec, outdir):
         glue_defs.append("-DOBOR_SHARED_CODECS=1")
     if not uses_macho(spec):
         write_bss_script(bss_script, engines, pe=spec["plat"] == "windows",
-                         runtime=codec_objs[:1])
+                         runtime=codec_objs[:1], got=spec.get("arch") == "mipsel")
     cmd = [
         spec["cxx"], "-O2", "-std=c++11", "-fvisibility=hidden",
         "-fstack-protector-strong",

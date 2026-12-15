@@ -301,14 +301,24 @@ static void push_engine_seg(uint64_t lo, uint64_t hi)
     push_raw_seg(lo, hi);
 }
 
+static void push_got_seg(uint64_t lo, uint64_t hi)
+{
+    uintptr_t got_lo, got_hi;
+    obor_got_bounds(&got_lo, &got_hi);
+    if (got_hi > got_lo && got_lo < hi && got_hi > lo) {
+        if (got_lo > lo) push_engine_seg(lo, got_lo);
+        if (got_hi < hi) push_engine_seg(got_hi, hi);
+    } else push_engine_seg(lo, hi);
+}
+
 static void push_seg(uint64_t lo, uint64_t hi)
 {
     uintptr_t runtime_lo, runtime_hi;
     obor_runtime_bounds(&runtime_lo, &runtime_hi);
     if (runtime_hi > runtime_lo && runtime_lo < hi && runtime_hi > lo) {
-        if (runtime_lo > lo) push_engine_seg(lo, runtime_lo);
-        if (runtime_hi < hi) push_engine_seg(runtime_hi, hi);
-    } else push_engine_seg(lo, hi);
+        if (runtime_lo > lo) push_got_seg(lo, runtime_lo);
+        if (runtime_hi < hi) push_got_seg(runtime_hi, hi);
+    } else push_got_seg(lo, hi);
 }
 
 #if defined(_WIN32)

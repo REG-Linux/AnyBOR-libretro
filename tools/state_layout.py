@@ -7,7 +7,7 @@ import json
 import re
 
 
-def write_bss_script(path, engines, *, pe=False, runtime=()):
+def write_bss_script(path, engines, *, pe=False, runtime=(), got=False):
     """Augment the default ELF/PE linker script without folding partials.
 
     No KEEP: normal dead-section collection still applies. ELF NOLOAD retains
@@ -76,6 +76,10 @@ def write_bss_script(path, engines, *, pe=False, runtime=()):
     # Initialized runtime data must precede NOLOAD engine BSS. Otherwise GNU
     # ELF ld fills the intervening engine BSS with file-backed zeroes.
     lines += engine_bss
+    if got:
+        # MIPS keeps the loader-filled GOT outside RELRO; both collectors skip it
+        lines += ["  HIDDEN(__obor_got_begin = ADDR(.got));",
+                  "  HIDDEN(__obor_got_end = ADDR(.got) + SIZEOF(.got));"]
     lines += ["} INSERT BEFORE .bss;", ""]
     path.write_text("\n".join(lines), encoding="utf-8")
 
@@ -188,17 +192,18 @@ def captured_image_ranges(image):
     if strings_offset > len(image) or strings_size > len(image)-strings_offset:
         raise ValueError('ELF string table out of bounds')
     strings = image[strings_offset:strings_offset+strings_size]
-    runtime = []
+    runtime, got = [], []
+    mips = struct.unpack_from('<H', image, 18)[0] == 8
     for i in range(shcount):
         at = shoff+i*shsize
         name, = struct.unpack_from('<I', image, at)
         end = strings.find(b'\0', name)
         if end < 0: raise ValueError('Invalid section name')
-        if strings[name:end] == b'obor_rt':
+        if strings[name:end] == b'obor_rt' or (mips and strings[name:end] == b'.got'):
             address, _, length = struct.unpack_from('<3' + word, image, at+(16 if wide else 12))
-            runtime.append((address, address+length))
+            (runtime if strings[name:end] == b'obor_rt' else got).append((address, address+length))
     if len(runtime) != 1: raise ValueError('Expected one process runtime section')
-    loads, excluded = [], runtime[:]
+    loads, excluded = [], runtime + got
     for i in range(phcount):
         if wide:
             kind, flags, _, address, _, _, length, _ = struct.unpack_from('<II6Q', image, phoff+i*phsize)
