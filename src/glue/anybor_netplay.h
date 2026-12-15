@@ -9,8 +9,12 @@
  * gameplay options) and every device restarts the engine, so all start from
  * the same boot on any CPU. Options stay as they were at START until the
  * next one; a reset on the host starts a new session, on a client it is
- * ignored, and state loads are refused. Tick t runs once every player's input for t has arrived; a device
- * samples its pad for t + delay. Movies run outside the tick count, since
+ * ignored, and state loads are refused. Tick t runs once every player's
+ * input for t has arrived; a device samples its pad for t + its lead. Each
+ * device asks the others (PACE) to send further ahead when their inputs
+ * arrive late, or closer when they always arrive early; a player's input
+ * stream only has to cover every tick once, so leads need no agreement.
+ * Movies run outside the tick count, since
  * their length follows each decoder: skips are shared and every player
  * leaves together (see OBOR_SYNC_* in anybor_abi.h). A framebuffer hash
  * every NP_CHECK_EVERY ticks reports a desync.
@@ -26,8 +30,8 @@
 #include "anybor_file64.h"
 #include "anybor_imohash.h"
 
-#define NP_PROTOCOL 1u
-#define NP_PROTOCOL_TEXT "1"
+#define NP_PROTOCOL 2u
+#define NP_PROTOCOL_TEXT "2"
 /* tools/build.py: hash of the gameplay sources, the same on every CPU */
 #ifndef OBOR_NETPLAY_SOURCE
 #define OBOR_NETPLAY_SOURCE OBOR_CORE_VERSION
@@ -35,12 +39,20 @@
 #define NP_PLAYERS 4
 #define NP_RING 512
 #define NP_DELAY 3
+#define NP_LEAD_MIN 2
+#define NP_LEAD_MAX 8
+/* a hold this long is a peer loading or paused, not network delay */
+#define NP_LATE_HOLD 10u
+#define NP_PACE_EVERY 120u
+#define NP_PACE_CALM 3          /* calm windows before asking for less lead */
+#define NP_STATS_EVERY 600u
 #define NP_CHECK_EVERY 120u
 #define NP_CHECK_SLOTS 16
 #define NP_MOVIE_SLOTS 8
 #define NP_OPTIONS 1536
 
-enum { NP_HELLO = 1, NP_REJECT, NP_START, NP_INPUT, NP_SKIP, NP_END, NP_LEAVE, NP_CHECK };
+enum { NP_HELLO = 1, NP_REJECT, NP_START, NP_INPUT, NP_SKIP, NP_END, NP_LEAVE, NP_CHECK,
+       NP_PACE };
 
 /* Options whose value changes the game; clients boot with the host's.
  * The engine profile travels on its own (np_engine). */
@@ -95,6 +107,18 @@ struct obor_np {
 
     np_check checks[NP_CHECK_SLOTS];
     bool desync_shown;
+
+    /* pacing: this device's lead, and how each peer's inputs arrive */
+    uint8_t lead;
+    uint32_t hold;                  /* frames held in a row */
+    uint8_t hold_on;                /* players those frames waited for */
+    uint32_t late[NP_PLAYERS];      /* short holds this window */
+    uint8_t slack[NP_PLAYERS];      /* least spare ticks this window */
+    uint8_t calm[NP_PLAYERS];
+    int8_t asked[NP_PLAYERS];       /* each peer's last request to us */
+    /* log line */
+    uint32_t held_frames, stalled_frames, waits;
+    uint8_t lead_lo, lead_hi;
 };
 
 /* ---- wire helpers (little endian) ---- */
@@ -246,6 +270,13 @@ static void np_begin_session(uint32_t session, uint8_t players, uint8_t delay, u
     np->epoch_us = epoch;
     np->tick = 0;
     np->sent = delay;
+    np->lead = np->lead_lo = np->lead_hi = delay;
+    np->hold = np->hold_on = 0;
+    memset(np->late, 0, sizeof(np->late));
+    memset(np->slack, 0xff, sizeof(np->slack));
+    memset(np->calm, 0, sizeof(np->calm));
+    memset(np->asked, 0, sizeof(np->asked));
+    np->held_frames = np->stalled_frames = np->waits = 0;
     memset(np->in, 0, sizeof(np->in));
     for (int p = 0; p < NP_PLAYERS; ++p) {
         np->have[p] = delay;
@@ -345,7 +376,7 @@ static bool np_required(int player, uint32_t tick)
 static bool np_tick_ready(void)
 {
     obor_np *np = g_np;
-    while (np->sent <= np->tick + np->delay) {
+    while (np->sent <= np->tick + np->lead) {
         /* the screenshot key writes a file on one device only */
         uint16_t mask = (uint16_t)(read_pad(0, np->self) & ~(1u << OBOR_BTN_SCREENSHOT));
         np_store_input(np->self, np->sent, mask);
@@ -358,16 +389,109 @@ static bool np_tick_ready(void)
         np_send(&w, RETRO_NETPACKET_BROADCAST);
         ++np->sent;
     }
+    uint8_t missing = 0;
     for (int attempt = 0; attempt < 2; ++attempt) {
-        bool ready = true;
+        missing = 0;
         for (int p = 0; p < NP_PLAYERS; ++p)
-            if (np_required(p, np->tick) && np->have[p] <= np->tick) ready = false;
-        if (ready) return true;
+            if (np_required(p, np->tick) && np->have[p] <= np->tick) missing |= (uint8_t)(1u << p);
+        if (!missing) break;
         if (!attempt && np->poll_receive) np->poll_receive();
         /* a stop delivered by that poll ends the session */
         if (!np->running) return false;
     }
-    return false;
+    if (missing) {
+        np->hold++;
+        np->hold_on |= missing;
+        return false;
+    }
+    if (np->hold) {
+        /* short: the input was late; long: a peer was loading */
+        if (np->hold <= NP_LATE_HOLD) {
+            np->held_frames += np->hold;
+            np->waits++;
+            for (int p = 0; p < NP_PLAYERS; ++p)
+                if ((np->hold_on >> p) & 1u) np->late[p]++;
+        } else {
+            np->stalled_frames += np->hold;
+        }
+        np->hold = np->hold_on = 0;
+    }
+    for (int p = 0; p < NP_PLAYERS; ++p) {
+        if (p == np->self || !np_required(p, np->tick)) continue;
+        uint32_t spare = np->have[p] - 1 - np->tick;
+        if (spare < np->slack[p]) np->slack[p] = (uint8_t)(spare > 255 ? 255 : spare);
+    }
+    return true;
+}
+
+/* Every NP_PACE_EVERY ticks: ask each peer for one more tick of lead if
+ * its inputs made this device wait, or one less after calm windows. */
+static void np_pace(void)
+{
+    obor_np *np = g_np;
+    int8_t want[NP_PLAYERS] = {};
+    bool any = false;
+    for (int p = 0; p < NP_PLAYERS; ++p) {
+        if (p == np->self || !np_required(p, np->tick)) continue;
+        if (np->late[p]) {
+            want[p] = 1;
+            np->calm[p] = 0;
+        } else if (np->slack[p] >= 2 && np->slack[p] != 0xff) {
+            if (++np->calm[p] >= NP_PACE_CALM) {
+                want[p] = -1;
+                np->calm[p] = 0;
+            }
+        } else {
+            np->calm[p] = 0;
+        }
+        any |= want[p] != 0;
+        np->late[p] = 0;
+        np->slack[p] = 0xff;
+    }
+    if (!any) return;
+    np_writer w = {};
+    np_u8(&w, NP_PACE);
+    np_u32(&w, np->session);
+    np_u8(&w, (uint8_t)np->self);
+    for (int p = 0; p < NP_PLAYERS; ++p) np_u8(&w, (uint8_t)want[p]);
+    np_send(&w, RETRO_NETPACKET_BROADCAST);
+}
+
+/* A peer's request: more lead at once; less only once no peer wants more. */
+static void np_paced(int from, int8_t want)
+{
+    obor_np *np = g_np;
+    np->asked[from] = want;
+    int lead = np->lead;
+    if (want > 0) {
+        lead = lead + 1;
+    } else if (want < 0) {
+        for (int p = 0; p < NP_PLAYERS; ++p)
+            if (p != np->self && np_required(p, np->tick) && np->asked[p] > 0) return;
+        lead = lead - 1;
+    }
+    if (lead < NP_LEAD_MIN) lead = NP_LEAD_MIN;
+    if (lead > NP_LEAD_MAX) lead = NP_LEAD_MAX;
+    if (lead == np->lead) return;
+    np->lead = (uint8_t)lead;
+    if (np->lead < np->lead_lo) np->lead_lo = np->lead;
+    if (np->lead > np->lead_hi) np->lead_hi = np->lead;
+}
+
+static void np_stats(uint32_t done)
+{
+    obor_np *np = g_np;
+    if (log_cb)
+        log_cb(RETRO_LOG_INFO, "[OpenBOR] netplay: ticks %u-%u: waited %u frames in %u waits, "
+               "%u frames for loading peers, input lead %u (%u-%u)\n",
+               (unsigned)(done + 1 - NP_STATS_EVERY), (unsigned)done,
+               (unsigned)np->held_frames, (unsigned)np->waits, (unsigned)np->stalled_frames,
+               (unsigned)np->lead, (unsigned)np->lead_lo, (unsigned)np->lead_hi);
+    np_trace("tick %u waited %u in %u, stalled %u, lead %u", (unsigned)done,
+             (unsigned)np->held_frames, (unsigned)np->waits, (unsigned)np->stalled_frames,
+             (unsigned)np->lead);
+    np->held_frames = np->stalled_frames = np->waits = 0;
+    np->lead_lo = np->lead_hi = np->lead;
 }
 
 /* Edge of any skip button on this device's pad, read without macros. */
@@ -459,6 +583,8 @@ static void np_tick_done(void)
 {
     obor_np *np = g_np;
     uint32_t done = np->tick++;
+    if (done && done % NP_PACE_EVERY == NP_PACE_EVERY / 2) np_pace();
+    if (done && (done + 1) % NP_STATS_EVERY == 0) np_stats(done);
     if (done % NP_CHECK_EVERY) return;
     uint32_t hash = np_frame_hash();
     np_trace("tick %u hash %08x", (unsigned)done, (unsigned)hash);
@@ -673,6 +799,15 @@ static void np_receive_packet(const uint8_t *buf, size_t len, uint16_t from)
             np_record_check(player, tick, hash);
         break;
     }
+    case NP_PACE: {
+        uint8_t player = np_r8(&r);
+        int8_t want[NP_PLAYERS];
+        for (int p = 0; p < NP_PLAYERS; ++p) want[p] = (int8_t)np_r8(&r);
+        if (!r.bad && player < NP_PLAYERS && player != np->self && np->self < NP_PLAYERS &&
+            want[np->self])
+            np_paced(player, want[np->self]);
+        break;
+    }
     }
 }
 
@@ -773,8 +908,11 @@ static int32_t (*np_boot_sync(void))(uint32_t, int32_t, uint64_t *)
 
 static void np_register(retro_environment_t cb)
 {
-    /* read-only text: glue statics are reset to their boot image */
-    g_np_callbacks.protocol_version = "AnyBOR netplay " NP_PROTOCOL_TEXT " " OBOR_NETPLAY_SOURCE;
+    /* read-only text: glue statics are reset to their boot image. RetroArch
+     * sends at most 31 characters and compares them with the whole string. */
+    g_np_callbacks.protocol_version = "AnyBOR np" NP_PROTOCOL_TEXT " " OBOR_NETPLAY_SOURCE;
+    static_assert(sizeof("AnyBOR np" NP_PROTOCOL_TEXT " " OBOR_NETPLAY_SOURCE) <= 32,
+                  "netplay version must fit RetroArch's 32-byte field");
     cb(RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE, &g_np_callbacks);
 }
 
