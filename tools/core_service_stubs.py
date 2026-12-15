@@ -87,17 +87,26 @@ def stub_core_services(code):
                 # No animation tables are declared: the lookup itself is not under test.
                 text = '#define obor_model_attack_animation(table, number) ((number) + @ATK@ - 1)'
             top.append(text.replace('@ATK@', 'OBOR_ATTACK_SPECIAL' if 'OBOR_ATTACK_SPECIAL' in code else 'STA_ATKS'))
-    if (used('sprite_map_max_items') or _defined(code, 'sprite_map')) and not _defined(code, 'sprite_map_max_items'):
+    if (used('sprite_map_max_items') or _defined(code, 'sprite_map')) and not _defined(code, 'sprite_map_max_items') and \
+            not re.search(r'(?m)^(?!\s*extern\b)[A-Za-z_][^\n(]*[ ,\*]sprite_map_max_items\b\s*(?:=|;|,)', code):
         top.append('int sprite_map_max_items = 0x7fffffff;')
     for name in VARIABLES:
         if used(name) and not _defined(code, name):
             top.append('int ' + name + ';')
+    # Loaded platform tables, counted by the loader. A probe builds its platforms
+    # by hand, so a count other than zero keeps every extracted scan running.
+    if used('platform_animation_count') and not _defined(code, 'platform_animation_count'):
+        top.append('static int platform_animation_count = 1;')
     for name, (prototype, definition) in FUNCTIONS.items():
-        if not (used(name) or (name == 'ob_gettrans' and used('Tr'))) or _has_body(code, name):
+        if not (used(name) or (name == 'ob_gettrans' and used('Tr'))) or _has_body(code, name) or \
+                re.search(r'(?m)^\s*#\s*define\s+' + name + r'\b', code):
             continue
         static = _is_static(code, name)
         if not _defined(code, name):
-            top.append(prototype)
+            # An unprototyped declaration stays compatible with the engine header; silence the compilers
+            # that warn about it.
+            top.append('#ifdef __clang__\n#pragma clang diagnostic push\n#pragma clang diagnostic ignored "-Wstrict-prototypes"\n#endif\n'
+                       + prototype + '\n#ifdef __clang__\n#pragma clang diagnostic pop\n#endif' if prototype.count('()') else prototype)
         bottom.append(('static ' if static else '') + definition
                       .replace('@BONUS@', 'bonus' if re.search(r'(?m)^(?:static\s+|extern\s+)?(?:int|unsigned)\b[^\n(]*\bbonus\b\s*[;,=]', code) else '0')
                       .replace('@COUNT@', '++diagnostics;' if re.search(r'(?m)^static\s+unsigned\b[^\n;]*\bdiagnostics\b', code) else '')
