@@ -45,6 +45,9 @@
  * by file name so loadsprite() finds a cached sprite without comparing every
  * loaded one; the entries of a name are checked in the order the scan met
  * them. Contributed by zanac (AnyBOR-libretro pull request 14).
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * share the movie skip, and leave each movie on the same frame and engine
+ * clock for every netplay player.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/8028.md
  * at the source repository root. Original notices follow below.
@@ -53596,9 +53599,10 @@ int playwebm(const char *path, int noskip)
     s_screen *screenshot_frame = NULL;
 
     movie_playback_stop_all();
+    obor_movie_begin();
     source_id = movie_source_load(path, MOVIE_LOADING_STREAM);
     if(source_id < 0) {
-        return 0;
+        return obor_movie_end(0);
     }
     playback = movie_playback_play(
         source_id,
@@ -53624,8 +53628,8 @@ int playwebm(const char *path, int noskip)
         int present_frame;
 
         inputrefresh(playrecstatus->status);
-        interrupt_requested =
-            (bothnewkeys & (FLAG_ESC | FLAG_ANYBUTTON)) != 0;
+        interrupt_requested = obor_movie_skip(1,
+            (bothnewkeys & (FLAG_ESC | FLAG_ANYBUTTON)) != 0);
         if(interrupt_requested && playback->interrupt) {
             retval = -1;
         }
@@ -53689,7 +53693,7 @@ quit:
         usleep(1000);
 #endif
     }
-    return retval;
+    return obor_movie_end(retval);
 }
 #endif
 

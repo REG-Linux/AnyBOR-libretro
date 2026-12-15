@@ -14,13 +14,18 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Under netplay the engine sees no pads while a movie plays: its key state
+ * must match on every player when lockstep resumes. */
+static unsigned char obor_no_pad[4][16];
+#define PAD (obor_movie_input_muted() ? obor_no_pad : obor_pad)
+
 static int key_down(int code)
 {
     if (code < OBOR_KEYBASE || code >= OBOR_KEYBASE + 4 * OBOR_KEYSPAN)
         return 0;
     int player = (code - OBOR_KEYBASE) / OBOR_KEYSPAN;
     int button = (code - OBOR_KEYBASE) % OBOR_KEYSPAN;
-    return button < 16 && obor_pad[player][button];
+    return button < 16 && PAD[player][button];
 }
 
 static unsigned char prev_pad[4][16];
@@ -35,7 +40,7 @@ static unsigned char scan_pad[4][16];
 
 static void capture_scan_pad(void)
 {
-    memcpy(scan_pad, obor_pad, sizeof(scan_pad));
+    memcpy(scan_pad, PAD, sizeof(scan_pad));
 }
 
 static int scan_virtual_key(int ports)
@@ -138,7 +143,7 @@ void control_remapdevice(int deviceID)
     remap_device = control_isvaliddevice(deviceID) ? deviceID : -1;
     remap_key = -1;
     if (remap_device >= 0)
-        memcpy(remap_previous, obor_pad[remap_device], sizeof(remap_previous));
+        memcpy(remap_previous, PAD[remap_device], sizeof(remap_previous));
 }
 
 int control_getremappedkey(void)
@@ -151,12 +156,12 @@ static void update_device_input(s_playercontrols **players, int count)
     obor_poll_tick();
     if (remap_device >= 0 && remap_key < 0) {
         for (int button = 0; button < 16; ++button) {
-            if (obor_pad[remap_device][button] && !remap_previous[button]) {
+            if (PAD[remap_device][button] && !remap_previous[button]) {
                 remap_key = button;
                 break;
             }
         }
-        memcpy(remap_previous, obor_pad[remap_device], sizeof(remap_previous));
+        memcpy(remap_previous, PAD[remap_device], sizeof(remap_previous));
     }
     for (int i = 0; i < count; ++i) {
         s_playercontrols *player = players[i];
@@ -165,7 +170,7 @@ static void update_device_input(s_playercontrols **players, int count)
         if (control_isvaliddevice(device)) {
             for (int button = 0; button < OBOR_INPUT_COUNT; ++button) {
                 int mapped = mappings[device][button];
-                if (mapped >= 0 && mapped < 16 && obor_pad[device][mapped])
+                if (mapped >= 0 && mapped < 16 && PAD[device][mapped])
                     flags |= UINT32_C(1) << button;
             }
         }
@@ -301,7 +306,7 @@ static void update_legacy_input(s_playercontrols **players, int count)
             /* The primary RetroPad stands in for the original keyboard. */
             if (device == 0 && !primary) {
                 for (int button = 0; button < OBOR_INPUT_COUNT; ++button) {
-                    if (obor_pad[0][default_buttons[button]])
+                    if (PAD[0][default_buttons[button]])
                         primary |= UINT32_C(1) << button;
                 }
             }

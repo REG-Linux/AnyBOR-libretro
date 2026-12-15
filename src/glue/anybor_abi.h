@@ -35,7 +35,7 @@
 extern "C" {
 #endif
 
-#define OBOR_ABI_VERSION 18u
+#define OBOR_ABI_VERSION 19u
 
 #define OBOR_EXIT_MEMORY_FAULT (-2)
 #define OBOR_LOW_RAM_MESSAGE "Not enough RAM to run this game."
@@ -44,6 +44,9 @@ extern "C" {
 #define OBOR_PROFILE_LNS_6330 (1u << 2)
 #define OBOR_PROFILE_NCC_8023 (1u << 3)
 #define OBOR_PROFILE_FAB_8028 (1u << 4)
+/* Netplay sync points (obor_boot_info.sync_point) */
+enum { OBOR_SYNC_MOVIE_BEGIN = 1, OBOR_SYNC_MOVIE_SKIP, OBOR_SYNC_MOVIE_END,
+       OBOR_SYNC_EPOCH };
 enum { OBOR_RESOURCE_FILE_OPEN = 1, OBOR_RESOURCE_FILE_CLOSE,
        OBOR_RESOURCE_FD_OPEN, OBOR_RESOURCE_FD_CLOSE };
 
@@ -237,6 +240,16 @@ typedef struct {
     void (*start_amount)(int32_t kind, int32_t value);
     /* Absolute dir for the screenshot key's images; NULL -> save_dir/<profile>/ScreenShots */
     const char *screenshot_dir;
+    /* Netplay sync points for phases whose frame count depends on device
+     * speed (a movie waits on its decoder). NULL: no netplay, the phase runs
+     * as the original. MOVIE_BEGIN: value 0. MOVIE_SKIP: value 1 = a local
+     * skip press; returns 1 once any player skipped. MOVIE_END: value = the
+     * movie's result; waits for every player, returns the agreed result and
+     * raises *clock_us to the agreed engine clock. Under a sync callback the
+     * engine sees no pad input while a movie plays. EPOCH: returns 1 and sets
+     * *clock_us to the session's start in Unix microseconds when players must
+     * share one date, 0 to use the device's. */
+    int32_t (*sync_point)(uint32_t kind, int32_t value, uint64_t *clock_us);
 } obor_boot_info;
 
 /* Every function below is implemented by each linked engine object and wired

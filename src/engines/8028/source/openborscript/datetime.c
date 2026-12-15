@@ -1,3 +1,11 @@
+/* AnyBOR modification record: 2026-12-15.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions).
+ * These contributions are licensed under BSD-3-Clause; see LICENSE at the root.
+ * Upstream code retains its original license and notices.
+ * Read the shared netplay date, in UTC, when one is active.
+ * See MODIFICATIONS.md and docs/modifications/8028.md
+ * at the source repository root. Original notices follow below.
+ */
 /*
  * OpenBOR - http://www.chronocrash.com
  * -----------------------------------------------------------------------
@@ -13,6 +21,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
+#include "anybor_time.h"
 
 /*
 * Conditionally include platform-specific 
@@ -78,6 +87,10 @@ static HRESULT datetime_set_formatted_string(ScriptVariant **varlist, ScriptVari
 static HRESULT datetime_get_epoch_milliseconds(uint64_t *milliseconds) {
     if(!milliseconds) {
         return E_FAIL;
+    }
+
+    if(obor_shared_time_ms(milliseconds)) {
+        return S_OK;
     }
 
 #if defined(_WIN32)
@@ -255,6 +268,13 @@ static HRESULT datetime_resolve_time(ScriptVariant **varlist, const int paramCou
     */
     if(!time_result) {
         return S_OK;
+    }
+
+    /*
+    * Netplay: one time zone for every player.
+    */
+    if(obor_shared_time_ms(&seconds)) {
+        standard = DATETIME_STANDARD_UTC;
     }
 
     /*

@@ -114,6 +114,8 @@ OBJS = $(ENGINE_OBJS) $(PORT_BASE_OBJS) $(PORT_LIBCO_OBJ)
 
 CFLAGS += $(addprefix -I,$(INCS)) -DLIBRETRO=1 -DOBOR_CONTROLLED_ASSERTIONS=1 -DOBOR_ENGINE_BUILD=$(BUILD_NUM) $(PLAT_DEF)
 CFLAGS += -O2 -g0 -Wall -fsigned-char -std=gnu99 -fPIC -fvisibility=hidden
+# One float result on every CPU (lockstep netplay): no fused multiply-add
+CFLAGS += -ffp-contract=off
 CFLAGS += -ffile-prefix-map=$(CURDIR)=. -fdebug-prefix-map=$(CURDIR)=.
 CFLAGS += -ffile-prefix-map=$(PORT_ROOT)=port/libretro
 # old engine code relies on tentative definitions in headers (pre-gcc10 default)

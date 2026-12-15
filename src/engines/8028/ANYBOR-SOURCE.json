@@ -9,17 +9,19 @@
       "upstream_sha256": "b8f3916944f0b5aee216ef7a494820d17ae658336a4680992dc244ebedecf3ea"
     },
     "Makefile.libretro": {
-      "distributed_sha256": "e732c7f07d46bc83219b0c89da7f4c22e24ff24f2f3db59f7d1d632d313ade24",
+      "distributed_sha256": "a13579dabae9cb8f2590ef6e7167857478df60f079e4735a58e86c6f6add3088",
       "modified": true,
       "origin": "Project libretro build overlay",
-      "summary": "Supply the shared libretro engine build and symbol-isolation rules.",
-      "topics": [],
+      "summary": "Supply the shared libretro engine build and symbol-isolation rules. Build without fused multiply-add, for one float result on every CPU.",
+      "topics": [
+        "netplay-determinism"
+      ],
       "upstream_sha256": null
     },
     "openbor.c": {
-      "distributed_sha256": "f972bf0871eadf66e1be5cafc629f355485ca307fcbd82be8e4baf886cf5e105",
+      "distributed_sha256": "375e1af3685dcb6919ef39814881e3803a0249b8e973a7fef12f38ec9a97cfeb",
       "modified": true,
-      "summary": "Apply the port's engine corrections and select the PC video configuration on macOS. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Bound raw palette stores to the declared allocation while retaining its native in-range layout and complete input reads. Leave multiplayer slots without a selected model available to join even if game scripts preassign lives to them. Let a missing basename-only PAK self-check read the active frontend content after it has been validated and prepared. Allocate each model's animation pointer table through the highest animation index that model uses, and bound cache, copy and cleanup paths to that capacity. Move a grown table to new storage and repoint every cached model and entity that shares it before releasing the old table; entity repointing contributed by zanac (AnyBOR-libretro pull request 18). Ignore optional defense and offense entries outside the configured attack-type range with a log warning before accessing their tables. Yield after each newly completed model during explicit model-list or level preparation, and defer states until that preparation has cleaned up its intermediate parsers and handles. Use four independent RetroPad devices and per-device mappings. Place player state in aligned storage for PE SIMD reads. Yield to the frontend and decoder workers while asynchronous movies are pending. Grow each collision collection's pointer table only through its highest author-facing slot. Return a defined null result for absent colourmap models or tables while retaining valid palette fallback. Keep selected palette-conversion reads bounded and reject missing maps or flags, while preserving unselected slots and native allocation failure callbacks. Check destination animation capacity when retaining an animation across model changes, preserving the native fallback and timing. Access script-container pointer slots with byte copies, preserving record layout, pointer values and native copy/cleanup order. Pointer-slot allocation and release accept byte storage without imposing pointer alignment on a packed field. Release each sprite owner once and complete cleanup independently of alias counts. Preserve native sprite-map capacity policies, check allocation extents and retain existing storage and capacity when growth is unavailable. Validate sprite-node allocations and release partial resources without changing existing owners. Check cached sprite availability before reading metadata and ignore cache requests for absent nodes. Capture explicit shutdown failure text before cleanup and bound legacy diagnostic formatting. Receive layer screen outputs in naturally aligned storage before assigning the packed member. Index the sprite map by file name so loadsprite() finds a cached sprite without comparing every loaded one; the entries of a name are checked in the order the scan met them. Contributed by zanac (AnyBOR-libretro pull request 14).",
+      "summary": "Apply the port's engine corrections and select the PC video configuration on macOS. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Bound raw palette stores to the declared allocation while retaining its native in-range layout and complete input reads. Leave multiplayer slots without a selected model available to join even if game scripts preassign lives to them. Let a missing basename-only PAK self-check read the active frontend content after it has been validated and prepared. Allocate each model's animation pointer table through the highest animation index that model uses, and bound cache, copy and cleanup paths to that capacity. Move a grown table to new storage and repoint every cached model and entity that shares it before releasing the old table; entity repointing contributed by zanac (AnyBOR-libretro pull request 18). Ignore optional defense and offense entries outside the configured attack-type range with a log warning before accessing their tables. Yield after each newly completed model during explicit model-list or level preparation, and defer states until that preparation has cleaned up its intermediate parsers and handles. Use four independent RetroPad devices and per-device mappings. Place player state in aligned storage for PE SIMD reads. Yield to the frontend and decoder workers while asynchronous movies are pending. Grow each collision collection's pointer table only through its highest author-facing slot. Return a defined null result for absent colourmap models or tables while retaining valid palette fallback. Keep selected palette-conversion reads bounded and reject missing maps or flags, while preserving unselected slots and native allocation failure callbacks. Check destination animation capacity when retaining an animation across model changes, preserving the native fallback and timing. Access script-container pointer slots with byte copies, preserving record layout, pointer values and native copy/cleanup order. Pointer-slot allocation and release accept byte storage without imposing pointer alignment on a packed field. Release each sprite owner once and complete cleanup independently of alias counts. Preserve native sprite-map capacity policies, check allocation extents and retain existing storage and capacity when growth is unavailable. Validate sprite-node allocations and release partial resources without changing existing owners. Check cached sprite availability before reading metadata and ignore cache requests for absent nodes. Capture explicit shutdown failure text before cleanup and bound legacy diagnostic formatting. Receive layer screen outputs in naturally aligned storage before assigning the packed member. Index the sprite map by file name so loadsprite() finds a cached sprite without comparing every loaded one; the entries of a name are checked in the order the scan met them. Contributed by zanac (AnyBOR-libretro pull request 14). Share the movie skip, and leave each movie on the same frame and engine clock for every netplay player.",
       "topics": [
         "active-content-pak-aliases",
         "animation-frame-ownership",
@@ -43,6 +45,7 @@
         "loading-screen-presentation",
         "model-attack-type-bounds",
         "model-constructor-storage",
+        "netplay-determinism",
         "palette-conversion-safety",
         "panel-order-bounds",
         "path-output-initialization",
@@ -542,9 +545,12 @@
       "upstream_sha256": "5c30e0920ff08c9e790342a623db93462355ab30ac0b923eb0d944c88d8d2f5f"
     },
     "source/omath.c": {
-      "distributed_sha256": "78cb800d6a4e1d57e66e8d5c464da27b6854f39318d7bf5f0bfcf3278e5badda",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "2babe3132491648c103ff5e4aa9ac627bc3d2da11825478ef277001278fa242c",
+      "modified": true,
+      "summary": "Take the script trigonometry and power functions from the port's bundled maths, so every netplay player gets the same results.",
+      "topics": [
+        "netplay-determinism"
+      ],
       "upstream_sha256": "78cb800d6a4e1d57e66e8d5c464da27b6854f39318d7bf5f0bfcf3278e5badda"
     },
     "source/omath.h": {
@@ -702,9 +708,12 @@
       "upstream_sha256": "05c2040e0d51acbccf97a9224e0b66a6fba0676f961df02df95e8e9f2f727de5"
     },
     "source/openborscript/datetime.c": {
-      "distributed_sha256": "754f085432c134cf10b0420637a13aff931f2106309fb859fe321ca762e9ef26",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "35eff85afa35bf07462768a18a7c0eeb2ed2c29d7cf28cd6951ce2ae0e7bc8a2",
+      "modified": true,
+      "summary": "Read the shared netplay date, in UTC, when one is active.",
+      "topics": [
+        "netplay-determinism"
+      ],
       "upstream_sha256": "754f085432c134cf10b0420637a13aff931f2106309fb859fe321ca762e9ef26"
     },
     "source/openborscript/datetime.h": {
@@ -812,9 +821,12 @@
       "upstream_sha256": "c4183f2e58d234b72e06e20d5961d8b6a0f6498112845e912b1d8fa6c13069da"
     },
     "source/openborscript/math.c": {
-      "distributed_sha256": "9e18909a6ab431241bca8148b3522b9c54ec851eb1d825257c2a6a84f27407cb",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "b8d7bc14e01e9dca8765e056f98140ffe02612752baad964a7afa48bf9b5f79e",
+      "modified": true,
+      "summary": "Take the script trigonometry and power functions from the port's bundled maths, so every netplay player gets the same results.",
+      "topics": [
+        "netplay-determinism"
+      ],
       "upstream_sha256": "9e18909a6ab431241bca8148b3522b9c54ec851eb1d825257c2a6a84f27407cb"
     },
     "source/openborscript/model.c": {
@@ -951,11 +963,12 @@
       "upstream_sha256": "db211b75991b558150cad257d7d22c8077413a47760676600b0861a67a4dc001"
     },
     "source/preprocessorlib/pp_parser.c": {
-      "distributed_sha256": "6b720c74d57ee33fe7f5d98a7e6f5bd1e332ef1bfd604217db10f9bcb0a4d286",
+      "distributed_sha256": "1d67ffd57225bf4993ed5ac2ae0a8ae3f71cfc6941f92bea50de8ebba0ee18d7",
       "modified": true,
-      "summary": "Drop the glibc-only <malloc.h> and rely on the standard library declarations the parser already includes. Bound active preprocessing nesting to 128 levels.",
+      "summary": "Drop the glibc-only <malloc.h> and rely on the standard library declarations the parser already includes. Bound active preprocessing nesting to 128 levels. Take the __DATE__ and __TIME__ macros from the shared netplay date when one is active.",
       "topics": [
         "darwin-platform-support",
+        "netplay-determinism",
         "record-dates-and-file-notices",
         "script-parser-table-safety",
         "script-preprocessor-safety"
