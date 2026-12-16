@@ -95,6 +95,11 @@
  * the scan met them. Contributed by zanac (AnyBOR-libretro pull request 14).
  * Skip the scans of the entity list for a platform while no loaded animation
  * has platform data. Contributed by zanac (AnyBOR-libretro pull request 23).
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * share the movie skip, and leave each movie on the same frame and engine
+ * clock for every netplay player; keep the random seed in 64 bits on every
+ * target, as builds from 4432 on do, so 32-bit and 64-bit builds draw the
+ * same numbers.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/4086.md
  * at the source repository root. Original notices follow below.
@@ -363,7 +368,7 @@ u64 totalram = 0;
 u64 usedram = 0;
 u64 freeram = 0;
 u32 interval = 0;
-extern unsigned long seed;
+extern unsigned long long seed;
 
 int                 SAMPLE_GO			= -1;
 int                 SAMPLE_BEAT			= -1;
@@ -31156,6 +31161,7 @@ int playwebm(const char *path, int noskip)
     yuv_video_mode info;
     s_screen *rgb_frame = NULL;
 
+    obor_movie_begin();
     ctx = webm_start_playback(path, savedata.musicvol);
     if(ctx == NULL) {retval=0; goto quit;}
 
@@ -31176,7 +31182,7 @@ int playwebm(const char *path, int noskip)
     while(1)
     {
         inputrefresh();
-        if(!noskip && (bothnewkeys & (FLAG_ESC | FLAG_ANYBUTTON)))
+        if(obor_movie_skip(!noskip, (bothnewkeys & (FLAG_ESC | FLAG_ANYBUTTON)) != 0))
         {
             retval = -1;
             yuv_frame_destroy(frame);
@@ -31213,7 +31219,7 @@ quit:
     if(rgb_frame) freescreen(&rgb_frame);
     yuv_clear();
     video_set_mode(videomodes);
-    return retval;
+    return obor_movie_end(retval);
 }
 
 #endif

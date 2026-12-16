@@ -18,6 +18,11 @@ extern "C" {
 #endif
 extern unsigned char __start_obor_rt[] __attribute__((visibility("hidden")));
 extern unsigned char __stop_obor_rt[] __attribute__((visibility("hidden")));
+#ifdef __mips__
+/* from state-bss.ld: the loader fills the GOT, so states must skip it */
+extern unsigned char __obor_got_begin[] __attribute__((visibility("hidden")));
+extern unsigned char __obor_got_end[] __attribute__((visibility("hidden")));
+#endif
 #ifdef __cplusplus
 }
 #endif
@@ -56,6 +61,17 @@ static inline void obor_runtime_bounds(uintptr_t *begin, uintptr_t *end)
 #else
     *begin = (uintptr_t)__start_obor_rt;
     *end = (uintptr_t)__stop_obor_rt;
+#endif
+}
+
+/* A second range both collectors omit: the MIPS GOT, which no RELRO covers. */
+static inline void obor_got_bounds(uintptr_t *begin, uintptr_t *end)
+{
+#if defined(__mips__) && !defined(_WIN32) && !defined(__APPLE__)
+    *begin = (uintptr_t)__obor_got_begin;
+    *end = (uintptr_t)__obor_got_end;
+#else
+    *begin = *end = 0;
 #endif
 }
 #endif

@@ -280,6 +280,13 @@
     "source": "src/port/libretro/lz4/LICENSE"
   },
   {
+    "file": "LICENSES/musl-MIT.txt",
+    "license": "MIT",
+    "scope": "src/port/libretro/anybor_libm_*.c and anybor_libm_internal.h, from musl 1.2.6 src/math: MIT (Rich Felker et al., Arm Limited), with the Sun Microsystems notices kept in each file",
+    "sha256": "b870108ec5e7790e9f9919064f1b9421d62d5f9b0e6c230c6adf7ea2da62e97b",
+    "source": "musl 1.2.6 COPYRIGHT"
+  },
+  {
     "file": "LICENSES/Doug-Lea-dlmalloc.txt",
     "license": "CC0-1.0",
     "scope": "source and binary",
@@ -513,7 +520,7 @@
   {
     "file": "LICENSES/REG-Linux-BSD-3-Clause.txt",
     "license": "BSD-3-Clause",
-    "scope": "REG-Linux contributions: src/port/libretro/anybor_musl_compat.h, src/port/libretro/anybor_libco_arm.inc, src/port/libretro/anybor_libco_mips.inc and src/port/libretro/anybor_blend32.h",
+    "scope": "REG-Linux contributions: src/port/libretro/anybor_musl_compat.h, src/port/libretro/anybor_libco_arm.inc, src/port/libretro/anybor_libco_mips.inc, src/port/libretro/anybor_blend32.h, src/port/libretro/anybor_libm.h, src/port/libretro/anybor_time.h, src/port/libretro/anybor_time.c and src/glue/anybor_netplay.h",
     "sha256": "9c099e8df8914c8281da7465f1338f2488910d7bd5d30929bd1145326bc9a3da",
     "source": "https://github.com/REG-Linux/AnyBOR-libretro"
   }

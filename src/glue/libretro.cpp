@@ -74,6 +74,26 @@ static retro_input_poll_t input_poll_cb;
 static retro_input_state_t input_state_cb;
 static retro_log_printf_t log_cb;
 
+/* Netplay (anybor_netplay.h): a client reads the host's gameplay options. */
+struct obor_np;
+static obor_np *g_np;
+static const char *np_option(const char *key);
+static const char *np_engine(void);
+static void np_register(retro_environment_t cb);
+static int32_t (*np_boot_sync(void))(uint32_t, int32_t, uint64_t *);
+static void np_frame_begin(void);
+static bool np_hold_reset(void);
+static bool np_lockstep(void);
+
+static bool get_variable(struct retro_variable *var)
+{
+    if (const char *value = np_option(var->key)) {
+        var->value = value;
+        return true;
+    }
+    return env_cb && env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, var);
+}
+
 obor_state_settings obor_state_session_settings OBOR_RUNTIME;
 
 static void fallback_log(enum retro_log_level level, const char *fmt, ...)
@@ -718,7 +738,7 @@ static const size_t n_engine_groups = sizeof(kEngineOptionGroups) / sizeof(kEngi
 static bool engine_options_manual(void)
 {
     struct retro_variable var = { "anybor_engine", NULL };
-    return env_cb && env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) &&
+    return get_variable(&var) &&
            var.value && (!strcmp(var.value, "Off") || !strcmp(var.value, "More") || !strcmp(var.value, "More..."));
 }
 
@@ -747,11 +767,16 @@ static bool update_engine_option_visibility(void)
 static void get_engine_option(char *out, size_t out_len)
 {
     if (!out_len) return;
+    /* netplay: the host's profile, whatever this copy's name says */
+    if (const char *profile = np_engine()) {
+        snprintf(out, out_len, "%s", profile);
+        return;
+    }
     snprintf(out, out_len, "Auto");
     if (!engine_options_manual()) return;
     for (size_t group = 0; group < n_engine_groups; ++group) {
         struct retro_variable var = { kEngineOptionGroups[group].key, NULL };
-        if (!env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) || !var.value) continue;
+        if (!get_variable(&var) || !var.value) continue;
         for (size_t i = 0; i < sizeof(kProfiles) / sizeof(kProfiles[0]); ++i) {
             if (kProfiles[i].build >= kEngineOptionGroups[group].first &&
                 kProfiles[i].build <= kEngineOptionGroups[group].last &&
@@ -790,7 +815,7 @@ static unsigned presentation_scopes(const video_options &options)
 static const char *option_value(const char *key)
 {
     struct retro_variable var = { key, NULL };
-    return env_cb && env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value ? var.value : "";
+    return get_variable(&var) && var.value ? var.value : "";
 }
 
 template<size_t N>
@@ -1050,7 +1075,7 @@ static int coin_slots_option(void)
 static bool opt_is_on(const char *key, bool defval)
 {
     struct retro_variable var = { key, NULL };
-    if (env_cb && env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value)
+    if (get_variable(&var) && var.value)
         return strcmp(var.value, "On") == 0;
     return defval;
 }
@@ -1132,7 +1157,7 @@ static void request_frontend_rotation(unsigned rotation)
 static int state_option(const char *key, const char *on, const char *off)
 {
     struct retro_variable var = { key, NULL };
-    if (env_cb && env_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
+    if (get_variable(&var) && var.value) {
         if (!strcmp(var.value, on)) return OBOR_STATE_SETTING_ON;
         if (!strcmp(var.value, off)) return OBOR_STATE_SETTING_OFF;
     }
@@ -1296,13 +1321,15 @@ static uint16_t macro_resolve(uint16_t tk, int facing)
 #define MACRO_GAP_FRAMES 1
 
 /* returns 1 if it drove this player's pad (live input must be skipped) */
-static int macro_frame(int pl)
+/* port: the frontend pad; pl: the engine player it drives. Sets *mask to
+ * the macro's buttons while one runs. */
+static int macro_frame(int port, int pl, unsigned *mask_out)
 {
     macro_state *m = &g_macro[pl];
 
     /* fire detection on the free pad buttons */
     for (int k = 0; k < 2; k++) {
-        int16_t v = input_state_cb((unsigned)pl, RETRO_DEVICE_JOYPAD, 0,
+        int16_t v = input_state_cb((unsigned)port, RETRO_DEVICE_JOYPAD, 0,
                                    kMacroPad[k]);
         int was = g_macro_prev[pl][k];
         g_macro_prev[pl][k] = v ? 1 : 0;
@@ -1335,8 +1362,7 @@ static int macro_frame(int pl)
     /* drive the sequence: press for a couple frames, then a release gap */
     uint16_t mask = (m->phase > MACRO_GAP_FRAMES) ? m->steps[m->step] : 0;
     /* the credit button is not part of a macro: the caller keeps it live */
-    for (int btn = 0; btn < OBOR_BTN_CREDIT; btn++)
-        p_set_button(pl, btn, (mask >> btn) & 1);
+    *mask_out = mask & ((1u << OBOR_BTN_CREDIT) - 1u);
     if (--m->phase <= 0) {
         m->step++;
         m->phase = MACRO_PRESS_FRAMES + MACRO_GAP_FRAMES;
@@ -1552,7 +1578,10 @@ void retro_set_environment(retro_environment_t cb)
      * callback has answered, the declaration made with it stays: its
      * categories, the set values and the display hints. */
     if (!answered && g_options_env) return;
-    if (answered) g_options_env = cb;
+    if (answered) {
+        g_options_env = cb;
+        np_register(cb);
+    }
     else cov = 0;
     g_engine_options_visible = -1;
     g_crt_options_visible = -1;
@@ -2258,6 +2287,7 @@ static bool boot_engine(void)
     boot.save_dir = g_game_dir[0] ? g_game_dir : NULL;
     boot.log_dir = kLogDir;
     boot.screenshot_dir = kScreenshotDir;
+    boot.sync_point = np_boot_sync();
     boot.arena_reserved = g_arena_owned ? 1 : 0;
     boot.sample_rate = 44100;
     boot.raw_dir = g_raw ? 1 : 0;
@@ -2333,6 +2363,8 @@ static bool boot_engine(void)
 
 void retro_reset(void)
 {
+    /* netplay: every device restarts together, or none does */
+    if (np_hold_reset()) return;
     g_reverse_has_snapshot = false;
     g_size_answer_run = 0;
     if (g_loading) {
@@ -2595,6 +2627,62 @@ static bool present_audio_frame(const int16_t *samples, int32_t frames,
     return true;
 }
 
+#define OBOR_BTN_MASK_ALL ((1u << OBOR_BTN_COUNT) - 1u)
+
+/* Frontend port -> engine player buttons for this tick. A running special
+ * move macro owns the player's pad except for the credit button. */
+static unsigned read_pad(int port, int pl)
+{
+    /* left analog stick doubles as the D-pad (threshold at half
+     * deflection) — beat'em'up movement is 8-way digital anyway */
+    int16_t ax = 0, ay = 0;
+    if (g_analog) {
+        ax = input_state_cb((unsigned)port, RETRO_DEVICE_ANALOG,
+                            RETRO_DEVICE_INDEX_ANALOG_LEFT,
+                            RETRO_DEVICE_ID_ANALOG_X);
+        ay = input_state_cb((unsigned)port, RETRO_DEVICE_ANALOG,
+                            RETRO_DEVICE_INDEX_ANALOG_LEFT,
+                            RETRO_DEVICE_ID_ANALOG_Y);
+    }
+    unsigned pressed = 0;
+    for (size_t i = 0; i < sizeof(kPadMap) / sizeof(kPadMap[0]); i++) {
+        int16_t v = input_state_cb((unsigned)port, RETRO_DEVICE_JOYPAD, 0,
+                                   kPadMap[i].retro);
+        if (!v) {
+            switch (kPadMap[i].retro) {
+            case RETRO_DEVICE_ID_JOYPAD_UP: v = ay < -16384; break;
+            case RETRO_DEVICE_ID_JOYPAD_DOWN: v = ay > 16384; break;
+            case RETRO_DEVICE_ID_JOYPAD_LEFT: v = ax < -16384; break;
+            case RETRO_DEVICE_ID_JOYPAD_RIGHT: v = ax > 16384; break;
+            }
+        }
+        if (port == 0 && g_ngsegs > 0 && !v)
+            v = (int16_t)ginput_state(kPadMap[i].retro);
+        if (v) pressed |= 1u<<kPadMap[i].obor;
+    }
+    pressed = obor_content_buttons(g_content_choice.controls, pressed);
+    unsigned macro = 0;
+    if (macro_frame(port, pl, &macro))
+        pressed = (pressed & (1u << OBOR_BTN_CREDIT)) | macro;
+    return pressed;
+}
+
+/* The last frame again: no engine tick this time. */
+static void present_held_frame(void)
+{
+    bool can_dupe = false;
+    if (env_cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &can_dupe) && can_dupe) {
+        video_cb(NULL, (unsigned)g_width, (unsigned)g_height, 0);
+    } else {
+        const uint32_t *pixels;
+        int32_t width, height, pitch;
+        p_get_video(&pixels, &width, &height, &pitch);
+        present_video(pixels, width, height, pitch);
+    }
+}
+
+#include "anybor_netplay.h"
+
 static bool run_game_tick(bool frontend_rewind, bool deliver_video)
 {
     /* Current delivered audio is captured with the ordinary module globals
@@ -2605,6 +2693,16 @@ static bool run_game_tick(bool frontend_rewind, bool deliver_video)
 
     ginput_init();
     trace_init();
+    /* Lockstep: a counted tick waits for every player's input. Movies run
+     * outside the count (their sync points keep the players together). */
+    bool np_counted = np_lockstep() && !g_np->movie;
+    if (np_counted) {
+        input_poll_cb();
+        if (!np_tick_ready()) {
+            if (deliver_video) present_held_frame();
+            return false;
+        }
+    }
     if (p_startup_complete()) g_frame_no++;
     ++g_runs;
     if (g_trace) {
@@ -2628,43 +2726,14 @@ static bool run_game_tick(bool frontend_rewind, bool deliver_video)
     bool present_restored = rewind_replay &&
                            audio_frame.frames >= 0 && audio_frame.frames <= 2048;
     if (!rewind_replay) {
-        for (int pl = 0; pl < OBOR_MAX_PLAYERS; pl++) {
-            /* left analog stick doubles as the D-pad (threshold at half
-             * deflection) — beat'em'up movement is 8-way digital anyway */
-            int16_t ax = 0, ay = 0;
-            if (g_analog) {
-                ax = input_state_cb((unsigned)pl, RETRO_DEVICE_ANALOG,
-                                    RETRO_DEVICE_INDEX_ANALOG_LEFT,
-                                    RETRO_DEVICE_ID_ANALOG_X);
-                ay = input_state_cb((unsigned)pl, RETRO_DEVICE_ANALOG,
-                                    RETRO_DEVICE_INDEX_ANALOG_LEFT,
-                                    RETRO_DEVICE_ID_ANALOG_Y);
+        if (np_lockstep()) {
+            np_apply_inputs();
+        } else {
+            for (int pl = 0; pl < OBOR_MAX_PLAYERS; pl++) {
+                unsigned pressed = read_pad(pl, pl);
+                for (int button=0;button<OBOR_BTN_COUNT;++button)
+                    p_set_button(pl, button, (pressed>>button)&1u);
             }
-            unsigned pressed = 0;
-            for (size_t i = 0; i < sizeof(kPadMap) / sizeof(kPadMap[0]); i++) {
-                int16_t v = input_state_cb((unsigned)pl, RETRO_DEVICE_JOYPAD, 0,
-                                           kPadMap[i].retro);
-                if (!v) {
-                    switch (kPadMap[i].retro) {
-                    case RETRO_DEVICE_ID_JOYPAD_UP: v = ay < -16384; break;
-                    case RETRO_DEVICE_ID_JOYPAD_DOWN: v = ay > 16384; break;
-                    case RETRO_DEVICE_ID_JOYPAD_LEFT: v = ax < -16384; break;
-                    case RETRO_DEVICE_ID_JOYPAD_RIGHT: v = ax > 16384; break;
-                    }
-                }
-                if (pl == 0 && g_ngsegs > 0 && !v)
-                    v = (int16_t)ginput_state(kPadMap[i].retro);
-                if (v) pressed |= 1u<<kPadMap[i].obor;
-            }
-            pressed = obor_content_buttons(g_content_choice.controls, pressed);
-            /* an in-flight special-move macro owns this player's pad, except
-             * for the credit button */
-            if (macro_frame(pl)) {
-                p_set_button(pl, OBOR_BTN_CREDIT, (pressed>>OBOR_BTN_CREDIT)&1u);
-                continue;
-            }
-            for (int button=0;button<OBOR_BTN_COUNT;++button)
-                p_set_button(pl, button, (pressed>>button)&1u);
         }
     }
 
@@ -2702,6 +2771,7 @@ static bool run_game_tick(bool frontend_rewind, bool deliver_video)
         return false;
     }
     uint64_t profile_core_end = obor_profile_now();
+    if (np_counted && np_lockstep()) np_tick_done();
 
     if (!g_startup_reported && p_startup_complete()) {
         g_startup_reported = true;
@@ -2781,6 +2851,7 @@ static bool run_game_tick(bool frontend_rewind, bool deliver_video)
 
 void retro_run(void)
 {
+    np_frame_begin();
     publish_system_type_sets();
     if (g_loading) {
         loading_run();
@@ -2815,21 +2886,13 @@ void retro_run(void)
     update_presentation_timing(refresh);
 
     struct retro_throttle_state throttle = {};
-    bool frontend_rewind = p_startup_complete() &&
+    bool frontend_rewind = !np_lockstep() && p_startup_complete() &&
                          env_cb(RETRO_ENVIRONMENT_GET_THROTTLE_STATE, &throttle) &&
                          throttle.mode == RETRO_THROTTLE_REWINDING;
     unsigned ticks = presentation_ticks(frontend_rewind);
     if (!ticks) {
         input_poll_cb();
-        bool can_dupe = false;
-        if (env_cb(RETRO_ENVIRONMENT_GET_CAN_DUPE, &can_dupe) && can_dupe) {
-            video_cb(NULL, (unsigned)g_width, (unsigned)g_height, 0);
-        } else {
-            const uint32_t *pixels;
-            int32_t width, height, pitch;
-            p_get_video(&pixels, &width, &height, &pitch);
-            present_video(pixels, width, height, pitch);
-        }
+        present_held_frame();
         return;
     }
     for (unsigned tick = 0; tick < ticks; ++tick)
@@ -2858,6 +2921,7 @@ typedef struct {
     retro_input_poll_t poll;
     retro_input_state_t input;
     retro_log_printf_t log;
+    obor_np *np;
     const obor_vtbl *vtbl;
     bool booted;
     bool startup_reported;
@@ -2904,6 +2968,7 @@ static void glue_save(glue_regs *r)
 {
     r->env = env_cb; r->video = video_cb; r->audio = audio_batch_cb;
     r->poll = input_poll_cb; r->input = input_state_cb; r->log = log_cb;
+    r->np = g_np;
     r->vtbl = g_vtbl; r->booted = g_booted;
     r->startup_reported = g_startup_reported;
     r->fault_quarantined = g_fault_quarantined;
@@ -2952,6 +3017,7 @@ static void glue_load(const glue_regs *r)
 {
     env_cb = r->env; video_cb = r->video; audio_batch_cb = r->audio;
     input_poll_cb = r->poll; input_state_cb = r->input; log_cb = r->log;
+    g_np = r->np;
     g_vtbl = r->vtbl; g_booted = r->booted;
     g_startup_reported = r->startup_reported;
     g_fault_quarantined = r->fault_quarantined;
@@ -3006,6 +3072,13 @@ static void glue_add_segment(uintptr_t begin, uintptr_t end)
     if (runtime_hi > runtime_lo && runtime_lo < end && runtime_hi > begin) {
         if (runtime_lo > begin) glue_add_segment(begin, runtime_lo);
         if (runtime_hi < end) glue_add_segment(runtime_hi, end);
+        return;
+    }
+    uintptr_t got_lo, got_hi;
+    obor_got_bounds(&got_lo, &got_hi);
+    if (got_hi > got_lo && got_lo < end && got_hi > begin) {
+        if (got_lo > begin) glue_add_segment(begin, got_lo);
+        if (got_hi < end) glue_add_segment(got_hi, end);
         return;
     }
     if (g_ngsegs2 < 16) {
@@ -4478,6 +4551,8 @@ const obor_rewind_interface *retro_anybor_rewind_interface(uint32_t version, uin
 
 bool retro_unserialize(const void *data, size_t size)
 {
+    /* one device's state would leave the others behind */
+    if (np_lockstep()) return false;
     ginput_init();
     obor_capture_cadence_reset(&g_capture_cadence);
     g_size_answer_run = 0;

@@ -1,3 +1,12 @@
+/* AnyBOR modification record: 2026-12-15.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions).
+ * These contributions are licensed under BSD-3-Clause; see LICENSE at the root.
+ * Upstream code retains its original license and notices.
+ * Take the script trigonometry and power functions from the port's bundled
+ * maths, so every netplay player gets the same results.
+ * See MODIFICATIONS.md and docs/modifications/8028.md
+ * at the source repository root. Original notices follow below.
+ */
 /*
  * OpenBOR - http://www.chronocrash.com
  * -----------------------------------------------------------------------
@@ -18,6 +27,7 @@
 
 #include <stdint.h>
 #include <math.h>
+#include "anybor_libm.h"
 
 #define MATH_PI 3.14159265358979323846264338327950288
 

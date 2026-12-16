@@ -68,6 +68,9 @@
  * (AnyBOR-libretro pull request 14). Hand freed script sprites and screens,
  * with the mask the original released first, to the drawing queue's deferred
  * release.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * take the script trigonometry and power functions from the port's bundled
+ * maths, so every netplay player gets the same results.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/4086.md
  * at the source repository root. Original notices follow below.
@@ -107,6 +110,7 @@
 #include <stdint.h>
 #include "openbor.h"
 #include "libretroport.h"
+#include "anybor_libm.h"
 #include "soundmix.h"
 #include "globals.h"
 #include "omath.h"

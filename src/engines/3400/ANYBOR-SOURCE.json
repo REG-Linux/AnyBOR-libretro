@@ -9,17 +9,19 @@
       "upstream_sha256": "f3801b6b2e30b61eb1254d1fc98676dd28b21c124731833f78e853a47f09a9e0"
     },
     "Makefile.libretro": {
-      "distributed_sha256": "e732c7f07d46bc83219b0c89da7f4c22e24ff24f2f3db59f7d1d632d313ade24",
+      "distributed_sha256": "a13579dabae9cb8f2590ef6e7167857478df60f079e4735a58e86c6f6add3088",
       "modified": true,
       "origin": "Project libretro build overlay",
-      "summary": "Supply the shared libretro engine build and symbol-isolation rules.",
-      "topics": [],
+      "summary": "Supply the shared libretro engine build and symbol-isolation rules. Build without fused multiply-add, for one float result on every CPU.",
+      "topics": [
+        "netplay-determinism"
+      ],
       "upstream_sha256": null
     },
     "openbor.c": {
-      "distributed_sha256": "674998754d4453c90c4d9645058df4e7586c24b7666fd8aede53d221beb51965",
+      "distributed_sha256": "01e44fb82fcebf63a04a6b2f70ec2051013fe5f0dbb9b02b3d96e7593c4bd669",
       "modified": true,
-      "summary": "Apply the port's engine corrections and select the PC video configuration on macOS. Keep damage-over-time updates within the native effect arrays while retaining valid-slot tick and expiration calculations. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Leave multiplayer slots without a selected model available to join even if game scripts preassign lives to them. Let a missing basename-only PAK self-check read the active frontend content after it has been validated and prepared. Allocate each model's animation pointer table through the highest animation index that model uses, and bound cache, copy and cleanup paths to that capacity. Move a grown table to new storage and repoint every cached model and entity that shares it before releasing the old table; entity repointing contributed by zanac (AnyBOR-libretro pull request 18). Ignore optional defense and offense entries outside the configured attack-type range with a log warning before accessing their tables. Yield after each newly completed model during explicit model-list or level preparation, and defer states until that preparation has cleaned up its intermediate parsers and handles. Validate playable-model lookup before using the result and retain the missing-model diagnostic with controlled engine stop. Fall back when legacy content names missing model, level, scene or background overrides. Keep selected palette-conversion reads bounded and reject missing maps or flags, while preserving unselected slots and native allocation failure callbacks. Access script-container pointer slots with byte copies, preserving record layout, pointer values and native copy/cleanup order. Release each sprite owner once and complete cleanup independently of alias counts. Preserve native sprite-map capacity policies, check allocation extents and retain existing storage and capacity when growth is unavailable. Validate sprite-node allocations and release partial resources without changing existing owners. Retire only the released level's owned stream bytes and extent metadata. Preserve source-defined model-allocation failure feedback. Preserve script-save values with explicit 32-bit fields, owned names, live references and profile-defined indexed capacity. Preserve native session-save ordering, movie-menu availability, layer loading, water clocks, shadow predicates and camera progress for each profile. Capture explicit shutdown failure text before cleanup and bound legacy diagnostic formatting. Index the sprite map by file name so loadsprite() finds a cached sprite without comparing every loaded one; the entries of a name are checked in the order the scan met them. Contributed by zanac (AnyBOR-libretro pull request 14). Skip the scans of the entity list for a platform while no loaded animation has platform data. Contributed by zanac (AnyBOR-libretro pull request 23).",
+      "summary": "Apply the port's engine corrections and select the PC video configuration on macOS. Keep damage-over-time updates within the native effect arrays while retaining valid-slot tick and expiration calculations. Derive output names from the content basename with explicit destination capacities, and reject overflowing output path joins. Leave multiplayer slots without a selected model available to join even if game scripts preassign lives to them. Let a missing basename-only PAK self-check read the active frontend content after it has been validated and prepared. Allocate each model's animation pointer table through the highest animation index that model uses, and bound cache, copy and cleanup paths to that capacity. Move a grown table to new storage and repoint every cached model and entity that shares it before releasing the old table; entity repointing contributed by zanac (AnyBOR-libretro pull request 18). Ignore optional defense and offense entries outside the configured attack-type range with a log warning before accessing their tables. Yield after each newly completed model during explicit model-list or level preparation, and defer states until that preparation has cleaned up its intermediate parsers and handles. Validate playable-model lookup before using the result and retain the missing-model diagnostic with controlled engine stop. Fall back when legacy content names missing model, level, scene or background overrides. Keep selected palette-conversion reads bounded and reject missing maps or flags, while preserving unselected slots and native allocation failure callbacks. Access script-container pointer slots with byte copies, preserving record layout, pointer values and native copy/cleanup order. Release each sprite owner once and complete cleanup independently of alias counts. Preserve native sprite-map capacity policies, check allocation extents and retain existing storage and capacity when growth is unavailable. Validate sprite-node allocations and release partial resources without changing existing owners. Retire only the released level's owned stream bytes and extent metadata. Preserve source-defined model-allocation failure feedback. Preserve script-save values with explicit 32-bit fields, owned names, live references and profile-defined indexed capacity. Preserve native session-save ordering, movie-menu availability, layer loading, water clocks, shadow predicates and camera progress for each profile. Capture explicit shutdown failure text before cleanup and bound legacy diagnostic formatting. Index the sprite map by file name so loadsprite() finds a cached sprite without comparing every loaded one; the entries of a name are checked in the order the scan met them. Contributed by zanac (AnyBOR-libretro pull request 14). Skip the scans of the entity list for a platform while no loaded animation has platform data. Contributed by zanac (AnyBOR-libretro pull request 23). Keep the random seed in 64 bits on every target, as builds from 4432 on do, so 32-bit and 64-bit builds draw the same numbers.",
       "topics": [
         "active-content-pak-aliases",
         "animation-memory-layout",
@@ -37,6 +39,7 @@
         "logical-profile-compatibility",
         "model-attack-type-bounds",
         "model-constructor-storage",
+        "netplay-determinism",
         "palette-conversion-safety",
         "pickup-inputs",
         "platform-integration",
@@ -743,15 +746,21 @@
       "upstream_sha256": "1b3ec061336c4299e6ecb3b71e727b205a0884238ac964ccea268db52018226f"
     },
     "source/randlib/rand32.c": {
-      "distributed_sha256": "29587bd0942dcb36a738b34615a057bb50c8cc69bfcc9f4625bfc9e2f268e4a9",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "9d5752bb8e8ad13b1ad5497b7d243e33e6209f1a39263fbf62f1087cdf9004b7",
+      "modified": true,
+      "summary": "Keep the random seed in 64 bits on every target, as builds from 4432 on do, so 32-bit and 64-bit builds draw the same numbers.",
+      "topics": [
+        "netplay-determinism"
+      ],
       "upstream_sha256": "29587bd0942dcb36a738b34615a057bb50c8cc69bfcc9f4625bfc9e2f268e4a9"
     },
     "source/randlib/rand32.h": {
-      "distributed_sha256": "e04f342bdfa3426f594b6bb0751c32fe47b2a63a187f8e895b074d1fddc07c77",
-      "modified": false,
-      "topics": [],
+      "distributed_sha256": "3862b5fb6445229ac78461bf2685ca4971b80a5d32d9cc5be5688d1bb307ab89",
+      "modified": true,
+      "summary": "Keep the random seed in 64 bits on every target, as builds from 4432 on do, so 32-bit and 64-bit builds draw the same numbers.",
+      "topics": [
+        "netplay-determinism"
+      ],
       "upstream_sha256": "e04f342bdfa3426f594b6bb0751c32fe47b2a63a187f8e895b074d1fddc07c77"
     },
     "source/scriptlib/FirstFollow.h": {

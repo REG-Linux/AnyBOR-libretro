@@ -7,6 +7,9 @@
  * declarations the parser already includes. Preserve the pre-3802 user macro
  * namespace, retaining lexical and parser safety. Bound active preprocessing
  * nesting to 128 levels.
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * take the __DATE__ and __TIME__ macros from the shared netplay date when one
+ * is active.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/3842.md
  * at the source repository root. Original notices follow below.
@@ -33,6 +36,7 @@
 #include <stdlib.h>
 #include <stdarg.h>
 #include <time.h>
+#include "anybor_time.h"
 #include <errno.h>
 #include "List.h"
 #include "pp_parser.h"
@@ -72,8 +76,8 @@ extern char* get_full_path(char* filename);
 void pp_context_init(pp_context* self)
 {
 	char buf[64];
-	time_t currentTime = time(NULL);
-	char* datetime = ctime(&currentTime);
+	time_t currentTime = obor_time();
+	char *datetime = obor_ctime(currentTime);
 	
 	// initialize the macro lists
 	List_Init(&self->macros);

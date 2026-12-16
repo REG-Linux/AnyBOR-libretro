@@ -16,6 +16,7 @@
 #define _GNU_SOURCE 1
 #endif
 #include "libretroport.h"
+#include "anybor_time.h"
 #include "anybor_runtime.h"
 #include "anybor_content_error.h"
 #include "anybor_state_config.h"
@@ -85,6 +86,9 @@ int obor_allow_credits OBOR_RUNTIME;
 /* Credit-button press edges, one per port, set when the host reports the
  * button and cleared when the engine takes the press. */
 static unsigned char credit_edge[4] OBOR_RUNTIME;
+static int32_t (*sync_point)(uint32_t, int32_t, uint64_t *) OBOR_RUNTIME;
+static int movie_sync_depth OBOR_RUNTIME;
+static unsigned char movie_skip_previous[4][16] OBOR_RUNTIME;
 /* DIP Switches options (0 = the game's own behaviour); never part of a savestate.
  * Lives and credits: 1..9 replace the per-set value, -1 = infinite cheat.
  * Health and energy: 1 = infinite cheat. */
@@ -538,6 +542,60 @@ int obor_preload_active(void)
     return preload_depth != 0;
 }
 
+void obor_movie_begin(void)
+{
+    if (!sync_point || movie_sync_depth++) return;
+    memcpy(movie_skip_previous, obor_pad, sizeof(movie_skip_previous));
+    sync_point(OBOR_SYNC_MOVIE_BEGIN, 0, NULL);
+}
+
+/* A movie's loop count follows its decoder, so a skip read from the engine's
+ * own input would land on a different frame per player: share it instead. */
+int obor_movie_skip(int allowed, int engine_skip)
+{
+    if (!movie_sync_depth) return allowed && engine_skip;
+    int pressed = 0;
+    for (int p = 0; p < 4; ++p)
+        for (int b = 0; b < 16; ++b)
+            if (obor_pad[p][b] && !movie_skip_previous[p][b]) pressed = 1;
+    memcpy(movie_skip_previous, obor_pad, sizeof(movie_skip_previous));
+    return allowed && sync_point(OBOR_SYNC_MOVIE_SKIP, pressed, NULL) != 0;
+}
+
+/* Every player leaves the movie together, at one clock: a slower decoder
+ * yielded more frames, each of them a frame of engine time. */
+int obor_movie_end(int result)
+{
+    if (!movie_sync_depth) return result;
+    if (movie_sync_depth > 1) { --movie_sync_depth; return result; }
+    uint64_t start = obor_clock_us, clock;
+    int32_t agreed;
+    for (;;) {
+        clock = start;
+        agreed = sync_point(OBOR_SYNC_MOVIE_END, result, &clock);
+        if (agreed != OBOR_SYNC_PENDING) break;
+        obor_wait_frame();
+    }
+    /* Waiting frames advanced this device's clock only: take the agreed one. */
+    obor_clock_us = clock > start ? clock : start;
+    movie_sync_depth = 0;
+    return agreed;
+}
+
+int obor_movie_input_muted(void)
+{
+    return movie_sync_depth != 0;
+}
+
+int obor_shared_time_ms(uint64_t *ms)
+{
+    uint64_t epoch = 0;
+    if (!sync_point || !sync_point(OBOR_SYNC_EPOCH, 0, &epoch)) return 0;
+    *ms = (epoch + obor_clock_us) / 1000u;
+    return 1;
+}
+
+
 void obor_poll_tick(void)
 {
     if (++polls_since_yield >= 240) {
@@ -705,6 +763,8 @@ int32_t obor_boot(const obor_boot_info *info)
     obor_profile_features = info->profile_features;
     obor_screenshot_suppressed = info->screenshot_files == 0;
     obor_log_files_suppressed = info->log_files == 0;
+    sync_point = info->sync_point;
+    movie_sync_depth = 0;
     obor_allow_credits = info->allow_credits != 0;
     obor_unlock_all_modes = info->unlock_all_modes != 0;
     obor_lives_option = info->lives >= -1 && info->lives <= 9 ? info->lives : 0;
@@ -1008,7 +1068,7 @@ void obor_set_button(int32_t player, int32_t button, int32_t down)
 {
     if (player >= 0 && player < 4 && button >= 0 && button < 16) {
         /* the host reports every button each frame: a press lasts one frame */
-        if (button == OBOR_BTN_CREDIT)
+        if (button == OBOR_BTN_CREDIT && !movie_sync_depth)
             credit_edge[player] = (unsigned char)(down && !obor_pad[player][button]);
         obor_pad[player][button] = (unsigned char)(down ? 1 : 0);
     }

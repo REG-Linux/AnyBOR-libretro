@@ -84,6 +84,9 @@
  * them. Contributed by zanac (AnyBOR-libretro pull request 14). Skip the
  * scans of the entity list for a platform while no loaded animation has
  * platform data. Contributed by zanac (AnyBOR-libretro pull request 23).
+ * Copyright (c) 2026 REG-Linux <cjom@reglinux.org> (original contributions):
+ * keep the random seed in 64 bits on every target, as builds from 4432 on do,
+ * so 32-bit and 64-bit builds draw the same numbers.
  * Existing changes recorded here; this is not their implementation date.
  * See MODIFICATIONS.md and docs/modifications/3842.md
  * at the source repository root. Original notices follow below.
@@ -358,7 +361,7 @@ u64 totalram = 0;
 u64 usedram = 0;
 u64 freeram = 0;
 u32 interval = 0;
-extern unsigned long seed;
+extern unsigned long long seed;
 
 int                 SAMPLE_GO			= -1;
 int                 SAMPLE_BEAT			= -1;

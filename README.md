@@ -132,6 +132,15 @@ follows retrodiv's upstream. It adds:
   the whole decoded state. Rebuilt sprites are staged LZ4-packed in at most
   half the spare RAM; the rest are checked while preparing and rebuilt in
   place after the copy.
+- **Netplay:** lockstep netplay for up to four players through the frontend's
+  netpacket interface (RetroArch, Libra). Every device runs the game and only
+  pad input travels, with three frames of input delay, so ARM, x86 and MIPS
+  devices can play together. A player joins with the same core sources and
+  the same game file; everyone then restarts the game with the host's engine
+  profile and gameplay options. Movie skips are shared, a framebuffer hash
+  every two seconds reports a desync, and a player who leaves stops
+  receiving input while the others play on. Late joining restarts the game,
+  and state loads are refused during a session.
 
 REG-Linux contributions are BSD-3-Clause; [LICENSES.md](LICENSES.md) lists the
 files. Report problems with these changes in this fork's issue tracker.
@@ -183,7 +192,8 @@ depends on the game and how much its state changes.
   macOS, reopening a session can change the address.
 - Saving, loading and rewind pause during model preloading and internally
   threaded movie playback. Rewind history can contain gaps.
-- Netplay is unavailable.
+- Netplay needs every player on a core built from the same sources: the
+  build's source id must match, whatever the CPU.
 
 See [save states and rewind](docs/ANYBOR.md#save-states-and-rewind) for
 transport sizes, capture behavior and state compatibility.

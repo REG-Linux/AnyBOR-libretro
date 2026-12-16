@@ -120,6 +120,13 @@ void obor_preload_begin(void);
 void obor_preload_end(void);
 int obor_preload_active(void);
 
+/* Netplay movie sync point: wraps a movie loop. Without the frontend's
+ * sync callback each is a no-op and skip returns allowed && engine_skip. */
+void obor_movie_begin(void);
+int obor_movie_skip(int allowed, int engine_skip);
+int obor_movie_end(int result);
+int obor_movie_input_muted(void);
+
 /* Liveness for input-poll loops: engines wait on button state in tight
  * loops without sleeping or rendering, but pad state only changes when the
  * frontend runs between frames. control.c calls this per poll; after many

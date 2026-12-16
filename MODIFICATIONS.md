@@ -691,6 +691,35 @@ thread creation fails;
 [`anybor_state.c`](src/port/libretro/anybor_state.c) rejects snapshot operations
 during threaded playback. This remains a limitation of save/load/rewind.
 
+## Netplay determinism
+
+Lockstep netplay runs the game on every player's device and exchanges only
+input, so each device must compute the same game from the same input,
+whatever its CPU or C library. Contributed by REG-Linux.
+
+- Movies: `playwebm` in builds **4086, 4432, 6391, 7142, 7533 and 8028**
+  runs between `obor_movie_begin` and `obor_movie_end`. A movie's loop count
+  follows its decoder's speed, so under the frontend's sync callback a skip
+  is shared between players, the engine sees no pad input while the movie
+  plays, and every player leaves the movie with the same result and engine
+  clock. Without the callback each call leaves the original behaviour.
+- Date and time: the script preprocessor's `__DATE__` and `__TIME__`, the
+  libc-profile `rand32` seed in **4086** and the date functions in **8028**
+  read the session's agreed start plus engine time, in UTC, while the
+  frontend provides one; otherwise the device's clock as before.
+- Script maths: `sin`, `cos`, `asin`, `acos`, `atan`, `atan2` and `pow` in
+  the script libraries and `omath.c` use one bundled implementation, musl's
+  (`src/port/libretro/anybor_libm_*.c`), instead of the system C library;
+  glibc and musl disagree in the last bit for a few percent of inputs.
+- Floating point: every engine builds with `-ffp-contract=off`, since a fused
+  multiply-add rounds once where the separate operations round twice.
+- Random numbers: the port's `rand` reproduces glibc's `random_r` sequence
+  on every non-Windows host, musl included, instead of each libc's own.
+- Engine random seed: builds **3400, 3741, 3842 and 4086** keep `rand32`'s
+  seed in 64 bits, as builds from 4432 on already do. With a 32-bit `long`
+  (32-bit ARM and MIPS, Windows) the upper bits were dropped and the sequence
+  differed from 64-bit Linux.
+
 ## Replacement implementations and attribution
 
 | Scope | Current difference | Source and evidence |
