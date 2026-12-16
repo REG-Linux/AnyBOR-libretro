@@ -121,13 +121,15 @@ static size_t linux_meminfo(const char *field)
 static size_t linux_available_ram(void) { return linux_meminfo("MemAvailable"); }
 
 /* Reserve 1/16 of RAM for the system, 32-128 MB: a fixed 128 MB left a
- * 512 MB device too little for larger games. */
-static size_t linux_ram_headroom(void)
+ * 512 MB device too little for larger games. SIZE_MAX means unreadable. */
+static size_t ram_headroom_for(size_t total)
 {
-    size_t total = linux_meminfo("MemTotal"), headroom = total / 16;
+    size_t headroom = total / 16;
     if (total == SIZE_MAX || headroom > (128U << 20)) return 128U << 20;
     return headroom < (32U << 20) ? 32U << 20 : headroom;
 }
+
+static size_t linux_ram_headroom(void) { return ram_headroom_for(linux_meminfo("MemTotal")); }
 
 static int arena_ram_admit(size_t growth)
 {
