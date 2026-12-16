@@ -12,7 +12,7 @@
  * ignored, and state loads are refused. Tick t runs once every player's
  * input for t has arrived; a device samples its pad for t + its lead. Each
  * device asks the others (PACE) to send further ahead when their inputs
- * arrive late, or closer when they always arrive early; a player's input
+ * arrive two or more frames late (one-frame waits are a slower peer), or closer when they always arrive early; a player's input
  * stream only has to cover every tick once, so leads need no agreement.
  * Movies run outside the tick count, since
  * their length follows each decoder: skips are shared and every player
@@ -43,6 +43,8 @@
 #define NP_LEAD_MAX 8
 /* a hold this long is a peer loading or paused, not network delay */
 #define NP_LATE_HOLD 10u
+/* shorter holds are a slower peer; more lead cannot help those */
+#define NP_SPIKE_HOLD 2u
 #define NP_PACE_EVERY 120u
 #define NP_PACE_CALM 3          /* calm windows before asking for less lead */
 #define NP_STATS_EVERY 600u
@@ -113,11 +115,12 @@ struct obor_np {
     uint32_t hold;                  /* frames held in a row */
     uint8_t hold_on;                /* players those frames waited for */
     uint32_t late[NP_PLAYERS];      /* short holds this window */
+    uint32_t slow[NP_PLAYERS];      /* one-frame holds this window */
     uint8_t slack[NP_PLAYERS];      /* least spare ticks this window */
     uint8_t calm[NP_PLAYERS];
     int8_t asked[NP_PLAYERS];       /* each peer's last request to us */
     /* log line */
-    uint32_t held_frames, stalled_frames, waits;
+    uint32_t held_frames, stalled_frames, waits, single_waits;
     uint8_t lead_lo, lead_hi;
 };
 
@@ -273,10 +276,11 @@ static void np_begin_session(uint32_t session, uint8_t players, uint8_t delay, u
     np->lead = np->lead_lo = np->lead_hi = delay;
     np->hold = np->hold_on = 0;
     memset(np->late, 0, sizeof(np->late));
+    memset(np->slow, 0, sizeof(np->slow));
     memset(np->slack, 0xff, sizeof(np->slack));
     memset(np->calm, 0, sizeof(np->calm));
     memset(np->asked, 0, sizeof(np->asked));
-    np->held_frames = np->stalled_frames = np->waits = 0;
+    np->held_frames = np->stalled_frames = np->waits = np->single_waits = 0;
     memset(np->in, 0, sizeof(np->in));
     for (int p = 0; p < NP_PLAYERS; ++p) {
         np->have[p] = delay;
@@ -409,8 +413,12 @@ static bool np_tick_ready(void)
         if (np->hold <= NP_LATE_HOLD) {
             np->held_frames += np->hold;
             np->waits++;
+            if (np->hold < NP_SPIKE_HOLD) np->single_waits++;
             for (int p = 0; p < NP_PLAYERS; ++p)
-                if ((np->hold_on >> p) & 1u) np->late[p]++;
+                if ((np->hold_on >> p) & 1u) {
+                    if (np->hold < NP_SPIKE_HOLD) np->slow[p]++;
+                    else np->late[p]++;
+                }
         } else {
             np->stalled_frames += np->hold;
         }
@@ -436,7 +444,8 @@ static void np_pace(void)
         if (np->late[p]) {
             want[p] = 1;
             np->calm[p] = 0;
-        } else if (np->slack[p] >= 2 && np->slack[p] != 0xff) {
+        } else if (np->slow[p] || (np->slack[p] >= 2 && np->slack[p] != 0xff)) {
+            /* a slower peer's inputs arrive just in time at any lead */
             if (++np->calm[p] >= NP_PACE_CALM) {
                 want[p] = -1;
                 np->calm[p] = 0;
@@ -445,7 +454,7 @@ static void np_pace(void)
             np->calm[p] = 0;
         }
         any |= want[p] != 0;
-        np->late[p] = 0;
+        np->late[p] = np->slow[p] = 0;
         np->slack[p] = 0xff;
     }
     if (!any) return;
@@ -482,15 +491,18 @@ static void np_stats(uint32_t done)
 {
     obor_np *np = g_np;
     if (log_cb)
-        log_cb(RETRO_LOG_INFO, "[OpenBOR] netplay: ticks %u-%u: waited %u frames in %u waits, "
-               "%u frames for loading peers, input lead %u (%u-%u)\n",
+        log_cb(RETRO_LOG_INFO, "[OpenBOR] netplay: ticks %u-%u: waited %u frames in %u waits "
+               "(%u of one frame: a slower peer), %u frames for loading peers, "
+               "input lead %u (%u-%u)\n",
                (unsigned)(done + 1 - NP_STATS_EVERY), (unsigned)done,
-               (unsigned)np->held_frames, (unsigned)np->waits, (unsigned)np->stalled_frames,
+               (unsigned)np->held_frames, (unsigned)np->waits, (unsigned)np->single_waits,
+               (unsigned)np->stalled_frames,
                (unsigned)np->lead, (unsigned)np->lead_lo, (unsigned)np->lead_hi);
-    np_trace("tick %u waited %u in %u, stalled %u, lead %u", (unsigned)done,
-             (unsigned)np->held_frames, (unsigned)np->waits, (unsigned)np->stalled_frames,
+    np_trace("tick %u waited %u in %u (%u single), stalled %u, lead %u", (unsigned)done,
+             (unsigned)np->held_frames, (unsigned)np->waits, (unsigned)np->single_waits,
+             (unsigned)np->stalled_frames,
              (unsigned)np->lead);
-    np->held_frames = np->stalled_frames = np->waits = 0;
+    np->held_frames = np->stalled_frames = np->waits = np->single_waits = 0;
     np->lead_lo = np->lead_hi = np->lead;
 }
 
