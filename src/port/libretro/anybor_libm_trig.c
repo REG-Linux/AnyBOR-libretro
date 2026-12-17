@@ -473,6 +473,10 @@ recompute:
 #define EPS DBL_EPSILON
 #elif FLT_EVAL_METHOD==2
 #define EPS LDBL_EPSILON
+#else
+/* FLT_EVAL_METHOD 16 (GCC on CPUs with native half-precision arithmetic,
+ * e.g. aarch64 -mcpu=cortex-a55) or -1: double is still evaluated as double. */
+#define EPS DBL_EPSILON
 #endif
 
 /*
